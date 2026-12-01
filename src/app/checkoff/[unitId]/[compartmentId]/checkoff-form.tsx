@@ -6,6 +6,7 @@ import { groupItems, type ItemGroup } from "@/lib/item-groups";
 import { buildRestockingList } from "@/lib/restocking-list";
 import { writeCachedFormSetup } from "@/lib/checkoff-cache";
 import { prefetchUnitSummary } from "@/components/unit-summary-prefetch";
+import { formatCheckoffPreviousValue } from "@/lib/checkoff-previous-value";
 
 type CheckoffItem = {
   id: string;
@@ -217,8 +218,7 @@ export function CheckoffForm({ unitId, compartmentId, targetType = "compartment"
   function renderItem(item: CheckoffItem) {
         const name = equipmentName(item) ?? "Unnamed item";
         const value = values[item.id];
-        const prev = previousData[item.id] ?? "-";
-        const itemMeta = `Prev: ${typeof prev === "object" ? JSON.stringify(prev) : String(prev)}`;
+        const itemMeta = `Previous: ${formatCheckoffPreviousValue(item.input_type, previousData[item.id])}`;
         const feedback = getLiveFeedback(item, value);
 
         const cardBorder = feedback.severity === "red"
@@ -247,7 +247,7 @@ export function CheckoffForm({ unitId, compartmentId, targetType = "compartment"
                     <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-black text-amber-700">{feedback.label}</span>
                   ) : null}
                 </div>
-                <p className="mt-1 text-sm text-slate-600">{itemMeta}</p>
+                <p className="mt-1 text-sm text-slate-600 [overflow-wrap:anywhere]">{itemMeta}</p>
               </div>
               {item.input_type === "quantity" ? (
                 <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start">

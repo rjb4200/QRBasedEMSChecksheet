@@ -108,6 +108,19 @@ Each unit page may include:
 
 Compartments are unit-specific areas. Kits are shared layouts assigned to units. A kit may appear on more than one unit, but the checkoff record is still saved for the unit you are checking.
 
+On compartment and shared-kit equipment cards, the **Previous:** line beneath
+the equipment name shows the prior recorded value for reference:
+
+- Conditions show the status and any optional reading, such as **Previous: OK**
+  or **Previous: Low — 85**.
+- Quantities show the recorded count, including zero.
+- Checkbox items show **Previous: Done** or **Previous: Not done**.
+- Missing or unusable history shows **Previous: Not recorded**. A reading with
+  no recognized condition status shows **Unknown** rather than assuming OK.
+
+These references do not verify the current check. Inspect the equipment and use
+the current controls as usual.
+
 ## Main Unit Page Colors
 
 The main unit page uses colors to help show check progress quickly.
