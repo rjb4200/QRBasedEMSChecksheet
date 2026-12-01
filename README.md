@@ -91,7 +91,65 @@ npm run build      # Build production app
 npm run start      # Start production server
 npm run lint       # Run ESLint
 npm run typecheck  # Run TypeScript without emitting files
+npm test           # Run the test suite
 ```
+
+## Local Development and OpenSpec
+
+Use `npm ci` to install the versions in `package-lock.json`. Populate the ignored
+`.env.local` using `.env.example`, with a development Supabase project (not
+production). Placeholder values do not provide a working backend. Do not run
+migrations or notification/report actions against production during development.
+
+Before committing, configure your Git author identity for this repository:
+
+```bash
+git config user.name "Your Name"
+git config user.email "your-commit-email@example.com"
+```
+
+Create a feature branch before implementation, then run the checks:
+
+```bash
+git switch -c feat/your-change
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+OpenSpec is configured in `openspec/config.yaml`, with specs in
+`openspec/specs/` and change history in `openspec/changes/archive/`.
+The setup was refreshed with OpenSpec CLI 1.15.0:
+
+```bash
+openspec list
+openspec list --specs
+```
+
+Use the project commands in the assistant:
+
+- `/opsx-explore` — investigate an idea before planning.
+- `/opsx-propose <description>` — create a proposal, specs, design, and tasks.
+- `/opsx-apply <change-name>` — implement an approved change.
+- `/opsx-update <change-name>` — revise its planning artifacts.
+- `/opsx-sync <change-name>` — sync delta specs to main specs.
+- `/opsx-archive <change-name>` — archive a completed change.
+
+### Setup Baseline (2026-12-01)
+
+- ESLint and TypeScript checks passed; 83 tests passed across 15 files.
+- Production build compiled, but prerendering `/units` failed without Supabase
+  environment values. A PDF file-tracing warning was also reported.
+- `openspec validate --all --strict --no-interactive` reported 20 passing and
+  84 failing specs out of 104. Most failures are legacy specs missing the
+  required Purpose/Requirements structure. Existing specs were not rewritten.
+- `npm ci` reported 29 dependency vulnerabilities, including 3 critical.
+  The production-only audit reported 12, including 1 critical. Review and
+  upgrade dependencies in a separate tested change; do not use a forced
+  audit fix blindly.
+- npm reported unapproved install scripts for `sharp`, `supabase`, and
+  `unrs-resolver`. Review these before approving scripts if needed.
 
 ## Supabase Setup
 
