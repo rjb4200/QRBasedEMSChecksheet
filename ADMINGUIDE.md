@@ -6,6 +6,14 @@ The admin panel is used to manage fleet readiness, records/archives, issues, sys
 
 The system is designed to keep the crew workflow simple while giving supervisors and admins better visibility into fleet status and accountability.
 
+## Signing Out
+
+Select **Sign Out** in the header of any admin page, beside the navigation controls. The button is visible on desktop and mobile without opening the menu.
+
+Signing out ends the admin session in the current browser and returns you to `/login`. Other browsers and devices stay signed in. To use protected admin pages again in this browser, sign in again.
+
+Public crew pages, including the unit list and QR checkoff forms, remain accessible without admin sign-in.
+
 ## Admin Areas
 
 ### Fleet

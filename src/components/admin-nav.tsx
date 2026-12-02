@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useRef, useEffect } from "react";
+import { signOut } from "@/lib/auth/actions";
+import { SubmitButton } from "@/components/submit-button";
 
 const WFD_LOGO_SRC = "/images/WFD_Logo_1848.jpg";
 
@@ -90,6 +92,9 @@ export function AdminNav() {
               </div>
             )}
           </div>
+          <form action={signOut}>
+            <SubmitButton className={linkClasses(false)}>Sign Out</SubmitButton>
+          </form>
         </nav>
       </div>
     </header>
