@@ -5,6 +5,7 @@ import { saveCheckData, submitCheckData } from "./actions";
 import { groupItems, type ItemGroup } from "@/lib/item-groups";
 import { buildRestockingList } from "@/lib/restocking-list";
 import { writeCachedFormSetup } from "@/lib/checkoff-cache";
+import { createSaveQueue } from "@/lib/checkoff/save-queue";
 import { prefetchUnitSummary } from "@/components/unit-summary-prefetch";
 
 type CheckoffItem = {
@@ -88,9 +89,8 @@ function ParLabel({ parLevel, needsAttention }: { parLevel: number | null; needs
 
 export function CheckoffForm({ unitId, compartmentId, targetType = "compartment", items, groups = [], initialData, previousData, initialSectionComment = "", readOnly = false, shiftDate, shiftPeriod, sourceName }: Props) {
   const startTimeRef = useRef(Date.now());
-  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const autoSaveRequestRef = useRef(0);
   const isSubmittingRef = useRef(false);
+  const saveFailedRef = useRef(false);
   const [isPending, startTransition] = useTransition();
   const defaults = useMemo(() => Object.fromEntries(items.map((item) => {
     if (initialData[item.id] !== undefined) return [item.id, initialData[item.id]];
@@ -99,6 +99,7 @@ export function CheckoffForm({ unitId, compartmentId, targetType = "compartment"
     return [item.id, { status: "OK", value: "" }];
   })), [initialData, items]);
   const [values, setValues] = useState<Record<string, unknown>>(defaults);
+  const valuesRef = useRef(values);
   const [sectionComment, setSectionComment] = useState(initialSectionComment);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>(readOnly ? "saved" : "dirty");
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
@@ -106,52 +107,44 @@ export function CheckoffForm({ unitId, compartmentId, targetType = "compartment"
   const [isOnline, setIsOnline] = useState(true);
   const restockingList = useMemo(() => buildRestockingList([{ id: compartmentId, name: sourceName, items, itemData: values }]), [compartmentId, items, sourceName, values]);
 
-  async function runAutoSave(nextValues: Record<string, unknown>) {
-    if (readOnly || isSubmittingRef.current) return;
-    if (!isOnline) {
-      autoSaveRequestRef.current += 1;
-      setSaveStatus("offline");
-      setSaveError("Device appears offline. Changes are not saved yet.");
-      return;
-    }
-
-    const requestId = autoSaveRequestRef.current + 1;
-    autoSaveRequestRef.current = requestId;
-    setSaveStatus("saving");
-    setSaveError(null);
-
-    try {
+  const [queue] = useState(() => createSaveQueue<Record<string, unknown>>({
+    save: async (snapshot) => {
       const seconds = Math.round((Date.now() - startTimeRef.current) / 1000);
-      await saveCheckData(unitId, compartmentId, nextValues, seconds, targetType);
-      if (autoSaveRequestRef.current !== requestId) return;
-      setLastSavedAt(new Date());
-      setSaveStatus("saved");
-    } catch (error) {
-      if (autoSaveRequestRef.current !== requestId) return;
-      setSaveStatus(typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "failed");
-      setSaveError(error instanceof Error ? error.message : "Save failed. Retry before leaving this page.");
-    }
-  }
+      await saveCheckData(unitId, compartmentId, snapshot, seconds, targetType);
+    },
+    onStatus: (status, error) => {
+      if (status === "dirty") return;
 
-  useEffect(() => {
-    if (readOnly) return;
-    autoSaveTimerRef.current = setTimeout(() => {
-      autoSaveTimerRef.current = null;
-      void runAutoSave(values);
-    }, 700);
-
-    return () => {
-      if (autoSaveTimerRef.current) {
-        clearTimeout(autoSaveTimerRef.current);
-        autoSaveTimerRef.current = null;
+      if (status === "saved") {
+        saveFailedRef.current = false;
+        setLastSavedAt(new Date());
+        setSaveStatus("saved");
+        setSaveError(null);
+        return;
       }
-    };
-  }, [readOnly, values, isOnline]);
+
+      if (status === "failed") {
+        saveFailedRef.current = true;
+        const offline = typeof navigator !== "undefined" && !navigator.onLine;
+        setSaveStatus(offline ? "offline" : "failed");
+        setSaveError(offline ? "Device appears offline. Changes are not saved yet." : error instanceof Error ? error.message : "Save failed. Retry before leaving this page.");
+        return;
+      }
+
+      saveFailedRef.current = false;
+      setSaveStatus("saving");
+      setSaveError(null);
+    },
+  }));
 
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const updateOnlineState = () => setIsOnline(window.navigator.onLine);
+    const updateOnlineState = () => {
+      const online = window.navigator.onLine;
+      setIsOnline(online);
+      if (online) void queue.flush();
+    };
     updateOnlineState();
     window.addEventListener("online", updateOnlineState);
     window.addEventListener("offline", updateOnlineState);
@@ -159,14 +152,28 @@ export function CheckoffForm({ unitId, compartmentId, targetType = "compartment"
       window.removeEventListener("online", updateOnlineState);
       window.removeEventListener("offline", updateOnlineState);
     };
-  }, []);
+  }, [queue]);
 
   useEffect(() => {
     if (readOnly || isOnline) return;
-    autoSaveRequestRef.current += 1;
     setSaveStatus("offline");
     setSaveError("Device appears offline. Changes are not saved yet.");
   }, [isOnline, readOnly]);
+
+  useEffect(() => {
+    const flushPending = () => {
+      void queue.flush();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flushPending();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      flushPending();
+    };
+  }, [queue]);
 
   // Cache form setup data for future opens
   useEffect(() => {
@@ -190,9 +197,12 @@ export function CheckoffForm({ unitId, compartmentId, targetType = "compartment"
   }, [unitId, targetType, compartmentId, items, groups, sourceName]);
 
   function setItemValue(id: string, value: unknown) {
+    const nextValues = { ...valuesRef.current, [id]: value };
+    valuesRef.current = nextValues;
+    setValues(nextValues);
     setSaveStatus(isOnline ? "dirty" : "offline");
     setSaveError(isOnline ? null : "Device appears offline. Changes are not saved yet.");
-    setValues((current) => ({ ...current, [id]: value }));
+    queue.push(nextValues);
   }
 
   const sections = useMemo(() => groupItems(items, groups, { hideEmptyGroups: true }), [groups, items]);
@@ -310,7 +320,7 @@ export function CheckoffForm({ unitId, compartmentId, targetType = "compartment"
               {saveStatus === "offline" ? <p className="mt-1 text-sm font-semibold">The form will retry after the device reconnects.</p> : null}
             </div>
             {saveStatus === "failed" ? (
-              <button className="rounded-2xl bg-red-700 px-4 py-3 text-sm font-black text-white" onClick={() => void runAutoSave(values)} type="button">
+              <button className="rounded-2xl bg-red-700 px-4 py-3 text-sm font-black text-white" onClick={() => void queue.flush()} type="button">
                 Retry Save
               </button>
             ) : null}
@@ -336,15 +346,21 @@ export function CheckoffForm({ unitId, compartmentId, targetType = "compartment"
 
       {!readOnly ? (
         <button className="w-full rounded-3xl bg-green-700 px-5 py-5 text-xl font-black text-white disabled:opacity-60" disabled={isPending || submitBlocked} onClick={() => {
-          if (autoSaveTimerRef.current) {
-            clearTimeout(autoSaveTimerRef.current);
-            autoSaveTimerRef.current = null;
-          }
+          queue.discardPending();
           isSubmittingRef.current = true;
           const seconds = Math.round((Date.now() - startTimeRef.current) / 1000);
-          startTransition(() => {
+          startTransition(async () => {
+            await queue.idle();
+            if (saveFailedRef.current) {
+              isSubmittingRef.current = false;
+              return;
+            }
             void prefetchUnitSummary(unitId, shiftDate, shiftPeriod);
-            void submitCheckData(unitId, compartmentId, values, seconds, targetType, sectionComment, sourceName);
+            try {
+              await submitCheckData(unitId, compartmentId, valuesRef.current, seconds, targetType, sectionComment, sourceName);
+            } finally {
+              isSubmittingRef.current = false;
+            }
           });
         }} type="button">
           {isPending ? "Submitting..." : `Submit ${targetType === "kit" ? "Kit" : "Compartment"}`}

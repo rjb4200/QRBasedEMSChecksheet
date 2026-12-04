@@ -103,6 +103,7 @@ export default async function CheckoffPage({ params, searchParams }: { params: P
       p_item_data: initialItemData,
       p_time_on_page: null,
       p_checked_by: null,
+      p_create_only: true,
     });
     if (startCheckError) throw new Error(startCheckError.message);
   }
