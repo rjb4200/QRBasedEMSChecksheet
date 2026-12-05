@@ -1,0 +1,48 @@
+schema: spec-driven
+
+context: |
+  Never commit credentials or local environment values.
+  Use a separate development Supabase project or local instance; do not apply
+  migrations, send notifications, or mutate production services without explicit approval.
+  Preserve existing specs and archived changes. Many legacy main specs do not
+  pass current strict validation; treat these as baseline findings, not permission
+  to rewrite unrelated requirements.
+
+rules:
+  proposal:
+    - State what is in scope and out of scope.
+  design:
+    - Address database migrations, authorization, and rollback when applicable.
+  tasks:
+    - Include lint, typecheck, and tests; include build verification when environment values are available.
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
