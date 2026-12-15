@@ -112,7 +112,10 @@ export default async function PrintDailyRecordPage({ searchParams }: { searchPar
                     <>{record.sectionComments.map((sc, i) => <div key={i} className="mt-1"><span className="font-bold">{sc.sourceName}:</span> {sc.comment}</div>)}</>
                   ) : null}
                 </td>
-                <td className="p-2 align-top">{record.crewLocked ? record.providerNames || "Locked" : "Not locked"}</td>
+                <td className="p-2 align-top">
+                  {record.crewLocked ? record.providerNames || "Locked" : "Not locked"}
+                  {record.monthlyAcknowledgement && <div>Monthly requirement acknowledged</div>}
+                </td>
               </tr>
             ))}
           </tbody>

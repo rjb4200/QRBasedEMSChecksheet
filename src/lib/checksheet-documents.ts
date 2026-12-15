@@ -1,4 +1,5 @@
 import { formatDuration } from "@/lib/archive-records";
+import { getMonthlyAcknowledgements, type MonthlyAcknowledgement } from "@/lib/monthly-check-records";
 import { getCurrentShift, getShiftNameForDate } from "@/lib/shifts";
 import { refreshDailyUnitLedgers } from "@/lib/daily-unit-ledgers";
 import { createAdminClient } from "@/lib/supabase/server-admin";
@@ -25,6 +26,7 @@ export type ChecksheetUnit = {
   name: string;
   status: string;
   providerNames: string;
+  monthlyAcknowledgement?: MonthlyAcknowledgement;
   comments: string;
   archiveStatus: string;
   completedCompartments: number;
@@ -175,7 +177,7 @@ export async function getDailyChecksheetDocument(date = getCurrentShift().shiftD
   }
 
   const requestedEnd = new Date(`${date}T23:59:59.999Z`);
-  const [{ data: units }, { data: ledgers }, { data: archives }, { data: checks }, { data: crews }, { data: comments }] = await Promise.all([
+  const [{ data: units }, { data: ledgers }, { data: archives }, { data: checks }, { data: crews }, { data: comments }, acknowledgements] = await Promise.all([
     supabase
       .from("units")
       .select("id, name, status, created_at, deleted_at, unit_compartments(id, name, sort_order, unit_compartment_items(id, par_level, input_type, equipment_catalog(name))), unit_kits(id, sort_order, kits(name, kit_items(id, par_level, input_type, equipment_catalog(name))))")
@@ -208,6 +210,7 @@ export async function getDailyChecksheetDocument(date = getCurrentShift().shiftD
       .select("unit_id, comment")
       .eq("shift_date", date)
       .eq("shift_period", "daily"),
+    getMonthlyAcknowledgements(supabase, date, date),
   ]);
 
   const unitRows = (units ?? []) as UnitRow[];
@@ -258,6 +261,7 @@ export async function getDailyChecksheetDocument(date = getCurrentShift().shiftD
         name: source.name,
         status: source.status,
         providerNames: crewMap.get(source.id)?.provider_names ?? "",
+        monthlyAcknowledgement: acknowledgements.get(`${source.id}:${date}`),
         comments: commentMap.get(source.id) ?? "",
         archiveStatus: archive?.status ?? (savedChecks.length > 0 ? "current" : "no_record"),
         completedCompartments: archive?.completed_compartments ?? savedChecks.filter((check) => check.status === "completed").length,

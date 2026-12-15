@@ -6,6 +6,8 @@ import { getCurrentShift, type ShiftPeriod } from "@/lib/shifts";
 import { createAdminClient } from "@/lib/supabase/server-admin";
 import { shouldShowMonthlyCheckReminder } from "@/lib/monthly-check";
 import { MonthlyCheckReminderBanner } from "@/components/monthly-check-banner";
+import { UnitMonthlyCheckGate } from "@/components/unit-monthly-check-gate";
+import { getPendingMonthlyCheck } from "@/lib/monthly-check-gate";
 import { UnitSummaryPrefetch } from "@/components/unit-summary-prefetch";
 
 function isStale(lastActivityAt?: string | null) {
@@ -82,6 +84,9 @@ export default async function CheckoffPage({ params, searchParams }: { params: P
   if (unit.status !== "in_service") {
     return <main className="min-h-screen bg-slate-100 p-5"><div className="rounded-3xl bg-red-50 p-5 font-bold text-red-800">{unit.name} is out of service.</div></main>;
   }
+
+  const dueDate = await getPendingMonthlyCheck(supabase, unit);
+  if (dueDate) return <UnitMonthlyCheckGate unit={unit} dueDate={dueDate} />;
 
   const stale = isStale(check?.last_activity_at);
   const ownedByOther = check?.status === "in_progress" && Boolean(check.checked_by) && !stale;

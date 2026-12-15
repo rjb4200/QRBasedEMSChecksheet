@@ -153,7 +153,10 @@ export async function generateDailyChecksheetsPdf(date: string) {
       `${record.completedCompartments}/${record.totalCompartments}  ${record.completionPercentage}%`,
       restockingText,
       truncateText(record.comments || "-", 160),
-      record.crewLocked ? (record.providerNames || "Locked") : "Not locked",
+      [
+        record.crewLocked ? (record.providerNames || "Locked") : "Not locked",
+        record.monthlyAcknowledgement ? "Monthly requirement acknowledged" : "",
+      ].filter(Boolean).join("\n"),
     ];
 
     y += drawTableRow(pdf, y, columns, cells, false, rowHeight);

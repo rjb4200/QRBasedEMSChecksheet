@@ -43,6 +43,7 @@ export type DailyUnitRecord = {
   providerNames: string;
   comments: string;
   crewLocked: boolean;
+  monthlyAcknowledgement?: MonthlyAcknowledgement;
   startedAt: string | null;
   submittedAt: string | null;
   lastActivityAt: string | null;
@@ -160,3 +161,4 @@ export type DailyRecordReadModelInput = {
   itemMap?: Map<string, ItemRow>;
   unitStatusMap?: Map<string, string>;
 };
+import type { MonthlyAcknowledgement } from "@/lib/monthly-check-records";

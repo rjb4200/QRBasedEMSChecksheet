@@ -6,6 +6,8 @@ import { getCurrentShift, getShiftLabel } from "@/lib/shifts";
 import { createAdminClient } from "@/lib/supabase/server-admin";
 import { shouldShowMonthlyCheckReminder } from "@/lib/monthly-check";
 import { MonthlyCheckReminderBanner } from "@/components/monthly-check-banner";
+import { UnitMonthlyCheckGate } from "@/components/unit-monthly-check-gate";
+import { getPendingMonthlyCheck } from "@/lib/monthly-check-gate";
 import { buildRestockingList, type ManualRestockItem } from "@/lib/restocking-list";
 import { RestockingListSection } from "@/components/restocking-list-section";
 import { CheckoffPrefetch } from "@/components/checkoff-prefetch";
@@ -30,6 +32,9 @@ export default async function UnitDashboardPage({ params }: { params: Promise<{ 
     getRestockAddressed(id, currentShift.shiftDate, currentShift.shiftPeriod),
     getManualRestockItems(id, currentShift.shiftDate, currentShift.shiftPeriod),
   ]);
+
+  const dueDate = await getPendingMonthlyCheck(supabase, unit);
+  if (unit && dueDate) return <UnitMonthlyCheckGate unit={unit} dueDate={dueDate} />;
 
   // Collect all equipment IDs from compartment and kit items
   const equipmentIds = new Set<string>();

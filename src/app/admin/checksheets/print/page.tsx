@@ -40,7 +40,8 @@ export default async function PrintChecksheetsPage({ searchParams }: { searchPar
                         <h1 className="text-3xl font-black print:text-[15pt]">EMS Equipment Check Sheet</h1>
                         <p className="text-lg font-black print:text-[9pt]">{unit.name} | {document.date} | {unit.shiftName}</p>
                         <p className="text-xs font-bold uppercase text-slate-600 print:text-[6pt]">{unit.status.replace("_", " ")} | {unit.archiveStatus.replace("_", " ")}</p>
-                        {unit.providerNames ? <p className="mt-0.5 text-xs font-bold print:text-[6pt]">Crew: {unit.providerNames}</p> : null}
+                         {unit.providerNames ? <p className="mt-0.5 text-xs font-bold print:text-[6pt]">Crew: {unit.providerNames}</p> : null}
+                         {unit.monthlyAcknowledgement && <p className="mt-0.5 text-xs font-bold print:text-[6pt]">Monthly requirement acknowledged</p>}
                         <p className="mt-0.5 text-xs font-bold print:text-[6pt]">Checked By: {unit.checkedByName || "Not recorded"}</p>
                         <p className="mt-0.5 text-xs font-bold print:text-[6pt]">Started: {formatChecksheetTimestamp(unit.startedAt)} | Submitted: {formatChecksheetTimestamp(unit.submittedAt)} | Duration: {formatDuration(unit.timeToCompleteSeconds) || "Not recorded"}</p>
                         {unit.comments ? <p className="mt-0.5 text-xs font-bold print:text-[6pt]">Comments: {unit.comments}</p> : null}

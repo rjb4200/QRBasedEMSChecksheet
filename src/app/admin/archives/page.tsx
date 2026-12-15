@@ -134,6 +134,14 @@ function RecordCard({ record }: { record: DailyUnitRecord }) {
       </div>
       <div className="mt-4 grid gap-3 text-sm md:grid-cols-2">
         <div><p className="text-xs font-black uppercase text-slate-500">Crew</p><p className="mt-1 font-semibold text-slate-700">{record.crewLocked ? record.providerNames || "Locked" : "Not locked"}</p></div>
+        {record.monthlyAcknowledgement && (
+          <div>
+            <p className="text-xs font-black uppercase text-slate-500">Monthly requirement acknowledged</p>
+            <p className="mt-1 font-semibold text-slate-700">
+              {record.monthlyAcknowledgement.provider_names} · {new Date(record.monthlyAcknowledgement.acknowledged_at).toLocaleString("en-US", { timeZone: "America/New_York", timeZoneName: "short" })}
+            </p>
+          </div>
+        )}
         {record.checkedByName ? <MetadataField label="Checked By" value={record.checkedByName} /> : null}
         {record.startedAt ? <MetadataField label="Started" value={formatTimestamp(record.startedAt)} /> : null}
         {record.submittedAt ? <MetadataField label={record.hasArchive ? "Archived At" : "Submitted"} value={formatTimestamp(record.submittedAt)} /> : null}

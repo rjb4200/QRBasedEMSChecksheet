@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getCurrentShift } from "@/lib/shifts";
+import { requireMonthlyCheckAcknowledgement } from "@/lib/monthly-check-gate";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/server-admin";
 
@@ -12,6 +13,7 @@ const targetSchema = z.object({ unitId: z.string().uuid(), targetId: z.string().
 
 async function upsertTargetCheck(input: z.infer<typeof targetSchema> & { status: "in_progress" | "completed"; itemData?: Record<string, unknown>; timeOnPage?: number; sectionComment?: string; sourceName?: string }) {
   const supabase = createAdminClient();
+  await requireMonthlyCheckAcknowledgement(supabase, input.unitId);
   const authClient = await createClient();
   const { data: { user } } = await authClient.auth.getUser();
   const shift = getCurrentShift();

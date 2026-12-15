@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getCurrentShift } from "@/lib/shifts";
+import { requireMonthlyCheckAcknowledgement } from "@/lib/monthly-check-gate";
 import { createAdminClient } from "@/lib/supabase/server-admin";
 import { logSystemEvent } from "@/lib/system-log";
 
@@ -53,6 +54,7 @@ export async function unlockUnitCrew(unitId: string, providerNames: string) {
   const parsed = z.object({ unitId: z.string().uuid(), providerNames: z.string().max(1000) }).parse({ unitId, providerNames });
   const shift = getCurrentShift();
   const supabase = createAdminClient();
+  await requireMonthlyCheckAcknowledgement(supabase, parsed.unitId);
   const { error: summaryError } = await supabase.rpc("start_daily_checkoff_summary", { p_shift_date: shift.shiftDate, p_shift_period: shift.shiftPeriod });
   if (summaryError) throw new Error(summaryError.message);
   const { error } = await supabase.from("daily_unit_crews").upsert({
@@ -84,6 +86,7 @@ export async function saveDailyUnitComment(formData: FormData) {
   });
   const shift = getCurrentShift();
   const supabase = createAdminClient();
+  await requireMonthlyCheckAcknowledgement(supabase, parsed.unitId);
   const comment = parsed.intent === "clear" ? "" : parsed.comment.trim();
 
   if (!comment) {
@@ -135,6 +138,7 @@ const restockToggleSchema = z.object({
 export async function toggleRestockAddressed(input: z.infer<typeof restockToggleSchema>) {
   const parsed = restockToggleSchema.parse(input);
   const supabase = createAdminClient();
+  await requireMonthlyCheckAcknowledgement(supabase, parsed.unitId);
 
   if (parsed.addressed) {
     const { error } = await supabase.from("daily_restock_items").upsert({
@@ -207,6 +211,7 @@ const manualRestockAddSchema = z.object({
 export async function addManualRestockItem(input: z.infer<typeof manualRestockAddSchema>) {
   const parsed = manualRestockAddSchema.parse(input);
   const supabase = createAdminClient();
+  await requireMonthlyCheckAcknowledgement(supabase, parsed.unitId);
   const { data, error } = await supabase
     .from("daily_manual_restock_items")
     .insert({
@@ -245,6 +250,7 @@ const manualRestockToggleSchema = z.object({
 export async function toggleManualRestockAddressed(input: z.infer<typeof manualRestockToggleSchema>) {
   const parsed = manualRestockToggleSchema.parse(input);
   const supabase = createAdminClient();
+  await requireMonthlyCheckAcknowledgement(supabase, parsed.unitId);
 
   if (parsed.addressed) {
     const { error } = await supabase
@@ -282,6 +288,7 @@ const manualRestockDeleteSchema = z.object({
 export async function deleteManualRestockItem(input: z.infer<typeof manualRestockDeleteSchema>) {
   const parsed = manualRestockDeleteSchema.parse(input);
   const supabase = createAdminClient();
+  await requireMonthlyCheckAcknowledgement(supabase, parsed.unitId);
   const { data: before } = await supabase.from("daily_manual_restock_items").select("item_name, note, source_name, addressed").eq("id", parsed.itemId).eq("unit_id", parsed.unitId).maybeSingle();
   const { error } = await supabase
     .from("daily_manual_restock_items")
