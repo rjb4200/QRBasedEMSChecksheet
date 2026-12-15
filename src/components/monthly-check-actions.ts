@@ -17,5 +17,5 @@ export async function acknowledgeMonthlyCheck(unitId: string, dueDate: string, a
   if (error) return { error: "Could not save the acknowledgement. Try again." };
   if (data === "acknowledged") return { error: null };
   if (data === "crew_required") return { error: "Enter and lock crew/provider names first." };
-  return { error: "This unit is no longer due on this date. Refresh to continue." };
+  return { error: "This monthly check is no longer pending. Refresh to continue." };
 }

@@ -1,5 +1,34 @@
 begin;
-select plan(8);
+select plan(15);
+
+select results_eq(
+  $$select * from public.monthly_check_due_dates('2026-10-01', '2026-12-19', 19)$$,
+  array[date '2026-12-19'], 'December 19 still has a same-day gate'
+);
+select results_eq(
+  $$select * from public.monthly_check_due_dates('2026-10-01', '2026-12-20', 19)$$,
+  array[]::date[], 'December 19 does not carry forward'
+);
+select results_eq(
+  $$select * from public.monthly_check_due_dates('2026-10-01', '2026-12-20', 20)$$,
+  array[date '2026-12-20'], 'December 20 is eligible on the cutoff'
+);
+select results_eq(
+  $$select * from public.monthly_check_due_dates('2026-10-01', '2026-12-21', 20)$$,
+  array[date '2026-12-20'], 'December 20 carries forward on December 21'
+);
+select results_eq(
+  $$select * from public.monthly_check_due_dates('2026-10-01', '2027-02-19', 20) order by 1$$,
+  array[date '2026-12-20', date '2027-01-20'], 'keeps multiple overdue dates and skips future dates'
+);
+select results_eq(
+  $$select * from public.monthly_check_due_dates('2027-01-01', '2027-03-01', 31) order by 1$$,
+  array[date '2027-01-31', date '2027-02-28'], 'uses the last day of short months'
+);
+select results_eq(
+  $$select * from public.monthly_check_due_dates('2027-01-16', '2027-02-16', 15)$$,
+  array[date '2027-02-15'], 'ignores dates before unit creation'
+);
 
 create temp table monthly_test_dates as
 select (now() at time zone 'America/New_York')::date as due_date,

@@ -85,8 +85,8 @@ export default async function CheckoffPage({ params, searchParams }: { params: P
     return <main className="min-h-screen bg-slate-100 p-5"><div className="rounded-3xl bg-red-50 p-5 font-bold text-red-800">{unit.name} is out of service.</div></main>;
   }
 
-  const dueDate = await getPendingMonthlyCheck(supabase, unit);
-  if (dueDate) return <UnitMonthlyCheckGate unit={unit} dueDate={dueDate} />;
+  const pending = await getPendingMonthlyCheck(supabase, unit);
+  if (pending) return <UnitMonthlyCheckGate unit={unit} pending={pending} />;
 
   const stale = isStale(check?.last_activity_at);
   const ownedByOther = check?.status === "in_progress" && Boolean(check.checked_by) && !stale;

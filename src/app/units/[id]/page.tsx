@@ -33,8 +33,8 @@ export default async function UnitDashboardPage({ params }: { params: Promise<{ 
     getManualRestockItems(id, currentShift.shiftDate, currentShift.shiftPeriod),
   ]);
 
-  const dueDate = await getPendingMonthlyCheck(supabase, unit);
-  if (unit && dueDate) return <UnitMonthlyCheckGate unit={unit} dueDate={dueDate} />;
+  const pending = await getPendingMonthlyCheck(supabase, unit);
+  if (unit && pending) return <UnitMonthlyCheckGate unit={unit} pending={pending} />;
 
   // Collect all equipment IDs from compartment and kit items
   const equipmentIds = new Set<string>();

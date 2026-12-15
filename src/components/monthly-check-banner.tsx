@@ -6,11 +6,13 @@ function handlePrint() {
   printWindow.addEventListener("load", () => printWindow.print());
 }
 
-export function MonthlyCheckReminderBanner() {
+export function MonthlyCheckReminderBanner({ overdueDate }: { overdueDate?: string }) {
   return (
     <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
-      <div className="font-semibold">Monthly Check Due Today</div>
-      <div className="text-sm">This unit is scheduled for its monthly check today.</div>
+      <div className="font-semibold">{overdueDate ? "Monthly Check Overdue" : "Monthly Check Due Today"}</div>
+      <div className="text-sm">{overdueDate
+        ? `This unit’s monthly inventory check was due on ${overdueDate}.`
+        : "This unit is scheduled for its monthly check today."}</div>
       <div className="mt-2 flex gap-2">
         <button
           type="button"

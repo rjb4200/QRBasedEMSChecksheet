@@ -1,18 +1,20 @@
-import { getMonthlyCheckDueDate } from "@/lib/monthly-check";
+import { MONTHLY_CHECK_TIMEZONE } from "@/lib/monthly-check";
 import { createAdminClient } from "@/lib/supabase/server-admin";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 type MonthlyUnit = { id: string; status: string; monthly_check_day: number | null };
 
-export async function getPendingMonthlyCheck(supabase: AdminClient, unit: MonthlyUnit | null) {
-  if (!unit || unit.status !== "in_service") return null;
-  const dueDate = getMonthlyCheckDueDate(unit.monthly_check_day);
-  if (!dueDate) return null;
+export type PendingMonthlyCheck = { due_date: string; overdue: boolean };
 
-  const { data, error } = await supabase.from("monthly_check_acknowledgements")
-    .select("due_date").eq("unit_id", unit.id).eq("due_date", dueDate).maybeSingle();
+export async function getPendingMonthlyCheck(supabase: AdminClient, unit: MonthlyUnit | null) {
+  if (!unit || unit.status !== "in_service" || !unit.monthly_check_day) return null;
+
+  const { data, error } = await supabase.rpc("get_pending_monthly_check", {
+    p_unit_id: unit.id,
+    p_timezone: MONTHLY_CHECK_TIMEZONE,
+  }).maybeSingle<PendingMonthlyCheck>();
   if (error) throw new Error(error.message);
-  return data ? null : dueDate;
+  return data;
 }
 
 export async function requireMonthlyCheckAcknowledgement(supabase: AdminClient, unitId: string) {
