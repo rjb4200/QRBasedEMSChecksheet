@@ -25,12 +25,18 @@ export async function sendPushoverNotification({
   userKey,
   title,
   message,
+  html,
+  url,
+  urlTitle,
   priority = 0,
   bypassQuietHours = false,
 }: {
   userKey: string;
   title: string;
   message: string;
+  html?: boolean;
+  url?: string;
+  urlTitle?: string;
   priority?: number;
   bypassQuietHours?: boolean;
 }): Promise<{ success: boolean; requestId?: string; error?: string }> {
@@ -52,6 +58,9 @@ export async function sendPushoverNotification({
         user: userKey,
         title,
         message,
+        html: html ? 1 : undefined,
+        url,
+        url_title: urlTitle,
         priority,
       }),
     });

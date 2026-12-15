@@ -78,6 +78,16 @@ export async function getDailyReportRecipients(): Promise<DailyReportRecipient[]
 }
 
 export async function getAllUnits(reportDate: string): Promise<DailyReportUnit[]> {
+  const units = await getDailyUnitProgress(reportDate);
+  return units.map(({ unitName, completedCompartments, totalCompartments, completionPercentage }) => ({
+    unitName,
+    completedCompartments,
+    totalCompartments,
+    completionPercentage,
+  }));
+}
+
+export async function getDailyUnitProgress(reportDate: string) {
   const supabase = createAdminClient();
   const [{ data: units, error: unitsError }, { data: checks, error: checksError }, { data: crews, error: crewsError }] = await Promise.all([
     supabase
@@ -107,9 +117,10 @@ export async function getAllUnits(reportDate: string): Promise<DailyReportUnit[]
 
   return ((units ?? []) as UnitRow[]).map((unit) => {
     const totalCompartments = (unit.unit_compartments?.length ?? 0) + (unit.unit_kits?.length ?? 0) + 1;
-    const completedCompartments = checkRows.filter((check) => check.unit_id === unit.id && check.status === "completed").length + (crewMap.get(unit.id) ? 1 : 0);
+    const crewComplete = crewMap.get(unit.id) ?? false;
+    const completedCompartments = checkRows.filter((check) => check.unit_id === unit.id && check.status === "completed").length + (crewComplete ? 1 : 0);
     const completionPercentage = totalCompartments === 0 ? 0 : Math.round((completedCompartments / totalCompartments) * 10000) / 100;
-    return { unitName: unit.name, completedCompartments, totalCompartments, completionPercentage };
+    return { unitName: unit.name, completedCompartments, totalCompartments, completionPercentage, crewComplete };
   }).filter((unit) => unit.totalCompartments > 0);
 }
 
