@@ -9,16 +9,22 @@
       "schedule": "0 14 * * *"
     },
     {
-      "path": "/api/cron/pushover-missed-checkoff",
-      "schedule": "30 13 * * *"
-    },
-    {
-      "path": "/api/cron/pushover-missed-checkoff",
-      "schedule": "0 17 * * *"
-    },
-    {
       "path": "/api/cron/weekly-issues-report",
       "schedule": "0 11 * * 5"
     }
-  ]
+  ],
+  "schedules": {
+    "pushover-missed-checkoff-initial": {
+      "path": "/api/cron/pushover-missed-checkoff",
+      "requestMethod": "GET",
+      "schedule": "30 9 * * *",
+      "timezone": "America/New_York"
+    },
+    "pushover-missed-checkoff-follow-up": {
+      "path": "/api/cron/pushover-missed-checkoff",
+      "requestMethod": "GET",
+      "schedule": "0 13 * * *",
+      "timezone": "America/New_York"
+    }
+  }
 }

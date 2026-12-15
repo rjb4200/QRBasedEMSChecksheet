@@ -1,13 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getCurrentShift, getShiftNameForDate } from "@/lib/shifts";
+import { getShiftNameForDate } from "@/lib/shifts";
 import { createAdminClient } from "@/lib/supabase/server-admin";
 import { sendPushoverNotification } from "@/lib/pushover";
 import { logSystemEvent } from "@/lib/system-log";
 import { getDailyUnitProgress } from "@/lib/daily-report";
 import { getRequestOrigin } from "@/lib/app-url";
 import { formatReminder } from "./message";
+import { resolveReminderSchedule } from "./schedule";
 
 export const runtime = "nodejs";
+
+const logContext = {
+  actorType: "system",
+  actorName: "Pushover cron",
+  area: "pushover",
+  targetType: "pushover_alert",
+} as const;
 
 function isAuthorized(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -15,52 +23,42 @@ function isAuthorized(request: NextRequest) {
   return request.headers.get("authorization") === `Bearer ${secret}`;
 }
 
-function currentLocalHour() {
-  const hour = new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    hour12: false,
-    hourCycle: "h23",
-    timeZone: "America/New_York",
-  }).format(new Date());
-  return Number(hour);
-}
-
-function determineAlertType() {
-  const hour = currentLocalHour();
-  if (hour === 9 || hour === 10 || hour === 11) {
-    return "missed_checkoff";
-  }
-  if (hour >= 12 && hour <= 14) {
-    return "missed_checkoff_fup";
-  }
-  return null;
-}
-
 export async function GET(request: NextRequest) {
+  let scheduleMetadata: Record<string, unknown> | undefined;
   try {
     if (!isAuthorized(request)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const alertType = determineAlertType();
-    if (!alertType) {
-      return NextResponse.json({ status: "skipped", reason: "outside_alert_windows" });
+    if (process.env.VERCEL_ENV !== "production") {
+      return NextResponse.json({ status: "skipped", reason: "non_production" });
     }
 
-    const { shiftDate } = getCurrentShift();
+    const receivedAt = new Date();
+    const schedule = resolveReminderSchedule(request.headers, receivedAt);
+    scheduleMetadata = { ...schedule, receivedAt: receivedAt.toISOString() };
+    if ("reason" in schedule) {
+      await logSystemEvent({
+        ...logContext,
+        action: "missed_checkoff.schedule.skipped",
+        result: "warning",
+        message: schedule.reason === "invalid_schedule" ? "Invalid Pushover schedule metadata" : "Pushover delivery outside its scheduled window",
+        metadata: scheduleMetadata,
+      });
+      return NextResponse.json({ status: "skipped", reason: schedule.reason });
+    }
+
+    const { alertType, shiftDate } = schedule;
     const units = await getDailyUnitProgress(shiftDate);
     const incompleteUnits = units.filter((unit) => unit.completedCompartments * 100 <= unit.totalCompartments * 85);
 
     if (incompleteUnits.length === 0) {
       await logSystemEvent({
-        actorType: "system",
-        actorName: "Pushover cron",
-        area: "pushover",
+        ...logContext,
         action: `missed_checkoff.${alertType}.skipped`,
-        targetType: "pushover_alert",
         result: "success",
         message: units.length === 0 ? "No in-service units — no alert sent" : "All units above 85% — no alert sent",
-        metadata: { shiftDate, incompleteCount: 0 },
+        metadata: { ...scheduleMetadata, reason: "all_units_complete", incompleteCount: 0 },
       });
       return NextResponse.json({ status: "skipped", reason: "all_units_complete" });
     }
@@ -84,20 +82,38 @@ export async function GET(request: NextRequest) {
 
     if (!recipients || recipients.length === 0) {
       await logSystemEvent({
-        actorType: "system",
-        actorName: "Pushover cron",
-        area: "pushover",
+        ...logContext,
         action: `missed_checkoff.${alertType}.skipped`,
-        targetType: "pushover_alert",
         result: "warning",
         message: "No Pushover recipients configured",
-        metadata: { shiftDate, incompleteCount: incompleteUnits.length },
+        metadata: { ...scheduleMetadata, reason: "no_pushover_recipients", incompleteCount: incompleteUnits.length },
       });
       return NextResponse.json({ status: "skipped", reason: "no_pushover_recipients" });
     }
 
     const reminder = formatReminder(incompleteUnits, units.length, followUp);
     const fleetUrl = new URL("/admin", getRequestOrigin(request)).href;
+
+    const { data: claims, error: claimError } = await supabase
+      .from("pushover_alert_runs")
+      .upsert({
+        operational_date: shiftDate,
+        alert_type: alertType,
+        schedule_execution_id: schedule.executionId,
+      }, { onConflict: "operational_date,alert_type", ignoreDuplicates: true })
+      .select("operational_date");
+
+    if (claimError) throw new Error(`Could not claim Pushover dispatch: ${claimError.message}`);
+    if (!claims?.length) {
+      await logSystemEvent({
+        ...logContext,
+        action: `missed_checkoff.${alertType}.skipped`,
+        result: "success",
+        message: "Pushover dispatch already claimed",
+        metadata: { ...scheduleMetadata, reason: "duplicate_dispatch" },
+      });
+      return NextResponse.json({ status: "skipped", reason: "duplicate_dispatch" });
+    }
 
     const recipientUsernames: string[] = [];
     let successCount = 0;
@@ -124,11 +140,8 @@ export async function GET(request: NextRequest) {
     }
 
     await logSystemEvent({
-      actorType: "system",
-      actorName: "Pushover cron",
-      area: "pushover",
+      ...logContext,
       action: `missed_checkoff.${alertType}.sent`,
-      targetType: "pushover_alert",
       result: successCount > 0 ? "success" : "failure",
       afterData: {
         shiftDate,
@@ -138,6 +151,7 @@ export async function GET(request: NextRequest) {
         failCount,
         recipients: recipientUsernames,
       },
+      metadata: scheduleMetadata,
     });
 
     return NextResponse.json({
@@ -152,13 +166,11 @@ export async function GET(request: NextRequest) {
     const message = error instanceof Error ? error.message : "Pushover miss-checkoff alert failed";
     console.error("Pushover missed-checkoff alert failed:", error);
     await logSystemEvent({
-      actorType: "system",
-      actorName: "Pushover cron",
-      area: "pushover",
+      ...logContext,
       action: "missed_checkoff.failed",
-      targetType: "pushover_alert",
       result: "failure",
       message,
+      metadata: scheduleMetadata,
     }).catch(() => {});
     return NextResponse.json({ error: message }, { status: 500 });
   }

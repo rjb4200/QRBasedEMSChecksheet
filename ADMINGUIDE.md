@@ -279,6 +279,10 @@ Pushover sends push notifications to your phone, tablet, or desktop when importa
 
 Missed-checkoff alerts can be filtered per admin by shift preference: 1st Shift, 2nd Shift, and 3rd Shift.
 
+The two missed-checkoff reminders use the `America/New_York` timezone year-round. On Vercel Hobby, a reminder can start up to 15 minutes after its scheduled time. Invocations outside that window are skipped, and each day's initial and follow-up reminders can each be dispatched only once.
+
+**Deploying schedule changes:** Apply the `pushover_alert_runs` migration before promoting the app to production. Verify that Vercel exposes system environment variables so the route can check `VERCEL_ENV`. Confirm the two named Pushover Schedules replaced the old Pushover cron jobs and that the other cron jobs remain registered. Check the next scheduled runs in Vercel or System Log rather than triggering a fleet reminder manually. If you roll back, restore the app and its schedule configuration together; the additive table can stay in place.
+
 #### Weekly Issues Digest
 
 Admin users can opt into the Weekly Issues Digest from `/admin/users`.

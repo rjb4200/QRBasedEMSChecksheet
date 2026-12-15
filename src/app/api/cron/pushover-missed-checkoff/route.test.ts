@@ -20,7 +20,17 @@ const shiftDate = "2026-07-10";
 const initialTime = `${shiftDate}T13:30:00Z`;
 const followUpTime = `${shiftDate}T17:00:00Z`;
 const requestUrl = "https://checkoff.example/api/cron/pushover-missed-checkoff";
-const request = () => new NextRequest(requestUrl, { headers: { authorization: "Bearer cron-test" } });
+
+function request(slot: "initial" | "follow-up" = "initial", scheduledAt = slot === "initial" ? initialTime : followUpTime, overrides: Record<string, string> = {}) {
+  return new NextRequest(requestUrl, {
+    headers: {
+      authorization: "Bearer cron-test",
+      "ce-vssschedulename": `pushover-missed-checkoff-${slot}`,
+      "ce-vssscheduledat": scheduledAt,
+      ...overrides,
+    },
+  });
+}
 
 type Row = Record<string, unknown>;
 type Table = "units" | "compartment_checks" | "daily_unit_crews" | "admin_users";
@@ -63,8 +73,26 @@ function recipient(key: string, overrides: Row = {}) {
   };
 }
 
-function mockDatabase(tables: Partial<Record<Table, Row[]>>, failedTable?: Table) {
-  const from = vi.fn((table: Table) => {
+function mockDatabase(tables: Partial<Record<Table, Row[]>>, failedTable?: Table | "pushover_alert_runs") {
+  const claimedSlots = new Set<string>();
+  const from = vi.fn((table: Table | "pushover_alert_runs") => {
+    if (table === "pushover_alert_runs") {
+      return {
+        upsert(row: Row, options: { onConflict: string; ignoreDuplicates: boolean }) {
+          expect(options).toEqual({ onConflict: "operational_date,alert_type", ignoreDuplicates: true });
+          return {
+            select: async () => {
+              if (failedTable === table) return { data: null, error: { message: "Database unavailable" } };
+              const key = `${row.operational_date}:${row.alert_type}`;
+              if (claimedSlots.has(key)) return { data: [], error: null };
+              claimedSlots.add(key);
+              return { data: [row], error: null };
+            },
+          };
+        },
+      };
+    }
+
     if (!Object.hasOwn(tables, table)) throw new Error(`Unexpected table: ${table}`);
     const filters: Array<(row: Row) => boolean> = [];
     const result = () => ({
@@ -110,6 +138,7 @@ describe("Pushover missed-checkoff cron", () => {
     vi.clearAllMocks();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(initialTime));
+    vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("CRON_SECRET", "cron-test");
     vi.stubEnv("PUSHOVER_APP_TOKEN", "fake-app-token");
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
@@ -162,6 +191,61 @@ describe("Pushover missed-checkoff cron", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("allows one dispatch when deliveries for the same slot arrive concurrently", async () => {
+    mockDatabase({
+      units: [unit("EC1")], compartment_checks: [], daily_unit_crews: [], admin_users: [recipient("chief")],
+    });
+
+    const responses = await Promise.all([
+      GET(request("initial", initialTime, { "ce-id": "execution-first" })),
+      GET(request("initial", initialTime, { "ce-id": "execution-second" })),
+    ]);
+    const outcomes = await Promise.all(responses.map((response) => response.json()));
+    expect(outcomes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: "sent", successCount: 1 }),
+      { status: "skipped", reason: "duplicate_dispatch" },
+    ]));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(logSystemEvent).toHaveBeenCalledWith(expect.objectContaining({
+      action: "missed_checkoff.missed_checkoff.sent",
+      metadata: expect.objectContaining({ alertType: "missed_checkoff", scheduledAt: new Date(initialTime).toISOString() }),
+    }));
+    expect(logSystemEvent).toHaveBeenCalledWith(expect.objectContaining({
+      metadata: expect.objectContaining({ reason: "duplicate_dispatch" }),
+    }));
+  });
+
+  it("fails closed when the dispatch claim cannot be recorded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockDatabase({
+      units: [unit("EC1")], compartment_checks: [], daily_unit_crews: [], admin_users: [recipient("chief")],
+    }, "pushover_alert_runs");
+
+    const response = await GET(request());
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Could not claim Pushover dispatch: Database unavailable" });
+    expect(logSystemEvent).toHaveBeenCalledWith(expect.objectContaining({
+      result: "failure",
+      metadata: expect.objectContaining({ alertType: "missed_checkoff", shiftDate }),
+    }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not replay a partially successful dispatch", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockDatabase({
+      units: [unit("EC1")], compartment_checks: [], daily_unit_crews: [], admin_users: [recipient("chief"), recipient("captain")],
+    });
+    fetchMock.mockResolvedValueOnce(Response.json({ status: 1 }));
+    fetchMock.mockRejectedValueOnce(new Error("Delivery outcome unknown"));
+
+    const first = await GET(request());
+    expect(await first.json()).toMatchObject({ status: "sent", successCount: 1, failCount: 1 });
+    const duplicate = await GET(request());
+    expect(await duplicate.json()).toEqual({ status: "skipped", reason: "duplicate_dispatch" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps exactly 85% incomplete and recalculates after crew and equipment checkoffs", async () => {
     const checks = [...completedChecks("EC1", 17), ...completedChecks("EC2", 6), ...completedChecks("EC3", 7)];
     const crews = [crew("EC2", { locked: false })];
@@ -180,14 +264,14 @@ describe("Pushover missed-checkoff cron", () => {
 
     crews[0].locked = true;
     vi.setSystemTime(new Date(followUpTime));
-    const followUp = await GET(request());
+    const followUp = await GET(request("follow-up"));
     expect(await followUp.json()).toMatchObject({ incompleteCount: 1, successCount: 1 });
     expect(deliveredPayload(1).title).toBe("Fleet follow-up: 1 unit still incomplete (of 3)");
     expect(deliveredPayload(1).message).toContain("EC1");
     expect(deliveredPayload(1).message).not.toContain("EC2");
 
     checks.push(check("EC1", { unit_kit_id: "EC1-kit" }));
-    const allComplete = await GET(request());
+    const allComplete = await GET(request("follow-up"));
     expect(await allComplete.json()).toEqual({ status: "skipped", reason: "all_units_complete" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -195,9 +279,9 @@ describe("Pushover missed-checkoff cron", () => {
   it("sends no reminder for an empty eligible roster", async () => {
     mockDatabase({ units: [unit("Out", 5, { status: "out_of_service" })], compartment_checks: [], daily_unit_crews: [] });
 
-    for (const time of [initialTime, followUpTime]) {
+    for (const [slot, time] of [["initial", initialTime], ["follow-up", followUpTime]] as const) {
       vi.setSystemTime(new Date(time));
-      const response = await GET(request());
+      const response = await GET(request(slot));
       expect(await response.json()).toEqual({ status: "skipped", reason: "all_units_complete" });
     }
     expect(fetchMock).not.toHaveBeenCalled();
@@ -313,20 +397,91 @@ describe("Pushover missed-checkoff cron", () => {
     });
 
     vi.setSystemTime(new Date(followUpTime));
-    const followUp = await GET(request());
+    const followUp = await GET(request("follow-up"));
     expect(await followUp.json()).toMatchObject({ status: "sent", incompleteCount: 1, recipientCount: 2, successCount: 2 });
     expect([deliveredPayload(2).user, deliveredPayload(3).user]).toEqual(["follow-up", "both"]);
     expect(deliveredPayload(2).title).toBe("Fleet follow-up: 1 unit still incomplete (of 2)");
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it("rejects unauthorized requests and skips authorized requests outside the alert windows", async () => {
-    const unauthorized = await GET(new NextRequest(requestUrl));
-    expect(unauthorized.status).toBe(401);
+  it.each([
+    ["2026-03-07", "14:30", "18:00"],
+    ["2026-03-08", "13:30", "17:00"],
+    ["2026-10-31", "13:30", "17:00"],
+    ["2026-11-01", "14:30", "18:00"],
+  ])("uses both Eastern slots and the occurrence date on %s", async (day, initialUtc, followUpUtc) => {
+    mockDatabase({
+      units: [unit("EC1")],
+      compartment_checks: [check("EC1", { shift_date: day })],
+      daily_unit_crews: [],
+      admin_users: [recipient("chief")],
+    });
 
-    vi.setSystemTime(new Date(`${shiftDate}T19:00:00Z`));
-    const outsideWindow = await GET(request());
-    expect(await outsideWindow.json()).toEqual({ status: "skipped", reason: "outside_alert_windows" });
+    for (const [slot, utc, title] of [
+      ["initial", initialUtc, "Fleet checkoff"],
+      ["follow-up", followUpUtc, "Fleet follow-up"],
+    ] as const) {
+      const scheduledAt = `${day}T${utc}:00.000Z`;
+      vi.setSystemTime(new Date(Date.parse(scheduledAt) + 12 * 60 * 1000));
+      const response = await GET(request(slot, scheduledAt));
+      expect(await response.json()).toMatchObject({ shiftDate: day, successCount: 1 });
+      expect(deliveredPayload(slot === "initial" ? 0 : 1)).toMatchObject({
+        title: expect.stringContaining(title),
+        message: expect.stringContaining("1 of 6 checks"),
+      });
+    }
+  });
+
+  it.each([
+    ["13:29:59.999", false],
+    ["13:30:00.000", true],
+    ["13:45:00.000", true],
+    ["13:45:00.001", false],
+    ["17:00:00.000", false],
+    ["00:00:00.000", false],
+  ])("accepts an initial delivery at %s only within its own window", async (utc, accepted) => {
+    vi.setSystemTime(new Date(`${shiftDate}T${utc}Z`));
+    mockDatabase({ units: [], compartment_checks: [], daily_unit_crews: [] });
+    const response = await GET(request());
+    expect(await response.json()).toEqual({
+      status: "skipped",
+      reason: accepted ? "all_units_complete" : "outside_alert_windows",
+    });
+    if (!accepted) expect(createAdminClient).not.toHaveBeenCalled();
+    if (!accepted) expect(logSystemEvent).toHaveBeenCalledWith(expect.objectContaining({
+      action: "missed_checkoff.schedule.skipped",
+      metadata: expect.objectContaining({ alertType: "missed_checkoff", reason: "outside_alert_windows" }),
+    }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing or invalid credentials before inspecting schedule metadata", async () => {
+    expect((await GET(new NextRequest(requestUrl))).status).toBe(401);
+    expect((await GET(request("initial", initialTime, { authorization: "Bearer wrong" }))).status).toBe(401);
+    expect(createAdminClient).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("skips preview deployments even with valid schedule metadata and credentials", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    const response = await GET(request());
+    expect(await response.json()).toEqual({ status: "skipped", reason: "non_production" });
+    expect(createAdminClient).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing or malformed metadata and mismatched slots", async () => {
+    for (const input of [
+      new NextRequest(requestUrl, { headers: { authorization: "Bearer cron-test" } }),
+      request("initial", initialTime, { "ce-vssschedulename": "unknown" }),
+      request("initial", "2026-02-30T14:30:00Z"),
+      request("initial", "2026-07-10T13:30:00"),
+      request("initial", followUpTime),
+      request("follow-up", initialTime),
+    ]) {
+      const response = await GET(input);
+      expect(await response.json()).toEqual({ status: "skipped", reason: "invalid_schedule" });
+    }
     expect(createAdminClient).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
