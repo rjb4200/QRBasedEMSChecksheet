@@ -1,4 +1,10 @@
-## ADDED Requirements
+# Fleet Dashboard Specification
+
+## Purpose
+
+Defines the admin Fleet Panel's fleet-wide view of unit readiness and current-day checkoff completion, including per-unit progress, exceptions, comments, and operational actions.
+
+## Requirements
 
 ### Requirement: Fleet matrix displays all units in a grid
 The admin dashboard SHALL display a top-level Fleet page showing all units with their real-time compartment completion status for the current checkoff day.
