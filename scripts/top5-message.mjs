@@ -7,25 +7,13 @@
 const REPO = "rjb4200/QRBasedEMSChecksheet";
 const ISSUES_URL = `https://github.com/${REPO}/issues`;
 const APP_ISSUES_URL = "https://dailycheck.winchesterfireems.com/admin/issues";
-const WEEK_LABEL = "Week of Nov 29";
-const CONSIDERED = 43;
-const SUBJECT = `Top 5 issues to tackle this week — ${WEEK_LABEL} (corrected)`;
+const WEEK_LABEL = "Dec 14";
+const CONSIDERED = 41;
+const SNAPSHOT =
+  "No issues were opened, closed, or updated on GitHub since Dec 8, so last week's top 5 all remain open.";
+const SUBJECT = `Top 5 issues to tackle this week — Week of ${WEEK_LABEL}`;
 
 const issues = [
-  {
-    num: 138,
-    title: "Prevent out-of-order autosave writes and lost checkoff changes",
-    unit: "Fleet-wide",
-    status: "Open",
-    tags: [],
-    opened: "Nov 22, 2026",
-    why: "Crews can see the form say \u201cSaved\u201d while an older autosave lands last and overwrites newer values, or a final submission gets reverted to in_progress. That means redoing checkoffs, wrong item states, and lost section comments \u2014 the most direct daily harm on this list.",
-    whyWeek:
-      "The issue already carries a precise spec (serialize or coalesce autosaves, revision guard, coordinate final submit, tests), so it is ready to implement. Medium effort, and it fixes a defect every unit hits.",
-    step: "Add a server-side revision/version guard to save_compartment_check_atomic so stale writes are rejected, then add the slow/out-of-order response test.",
-    confidence: "High",
-    effort: "Medium",
-  },
   {
     num: 82,
     title: "Prevent checkoff ownership races caused by page-load writes",
@@ -33,26 +21,12 @@ const issues = [
     status: "Open",
     tags: ["bug", "workflow", "checkoff", "reliability"],
     opened: "Jun 5, 2026",
-    why: "Simply opening a compartment currently writes an in_progress record and refreshes activity timestamps. When two crew members open the same compartment, ownership becomes ambiguous and surprise takeovers happen, so the form can show the wrong owner or status without anyone acting.",
+    why: "Opening a compartment currently writes an in_progress record and refreshes activity timestamps. When two crew members open the same check at the same time, ownership becomes ambiguous and surprise takeovers happen, so the form can show the wrong owner or status without anyone touching it.",
     whyWeek:
-      "It is six months old and compounds #138: both are checkoff-integrity fixes in the same form and RPC, so doing them together avoids touching the same code twice.",
-    step: "Move ownership acquisition out of page render into an explicit server action with a conditional update on current status.",
+      "This has been the top carry-over since #138 closed on Dec 4 and it has not moved in the week since. It is the last known race in the checkoff flow and Medium effort while the autosave code is still fresh.",
+    step: "Move ownership acquisition out of page render into an explicit server action that conditionally updates only if the current status still matches, then add a simultaneous-open test.",
     confidence: "High",
     effort: "Medium",
-  },
-  {
-    num: 76,
-    title: "Add critical item alert rules for high-priority equipment deficiencies",
-    unit: "Fleet-wide",
-    status: "Open",
-    tags: ["enhancement", "fleet-panel", "checkoff", "alerts"],
-    opened: "Jun 5, 2026",
-    why: "A missing suction unit, airway bag item, monitor component, or low oxygen currently counts the same as a routine supply shortage. Marking items critical and surfacing them distinctly on the Fleet Panel and exception views lets supervisors see readiness-affecting deficiencies at a glance instead of reading every exception.",
-    whyWeek:
-      "It is the clearest safety and equipment-availability gap in the backlog. A first slice \u2014 critical flag plus a Fleet Panel badge \u2014 delivers most of the value without building the full readiness engine.",
-    step: "Add a critical flag to item configuration, then render a text \u201cCritical\u201d badge on Fleet Panel exceptions before wiring it into other views.",
-    confidence: "Medium",
-    effort: "Large",
   },
   {
     num: 140,
@@ -61,37 +35,64 @@ const issues = [
     status: "Open",
     tags: [],
     opened: "Nov 22, 2026",
-    why: "The scan page uses a fixed 260\u00d7260 target inside padded mobile containers. On 320\u2013360px phones the preview or library controls may clip, which can stop a crew from scanning the unit QR and starting a checkoff at all.",
+    why: "The scan page uses a fixed 260\u00d7260 target inside padded mobile containers. On 320\u2013360px phones the camera preview or library controls may clip, which can stop a crew from scanning the unit QR and starting a checkoff at all.",
     whyWeek:
-      "The investigation is small: open /scan at 320, 360, and 375px on real phones, capture before/after. We either confirm and fix it this week or close it with evidence \u2014 either way the scan-first workflow stops being a question mark on small devices.",
-    step: "Reproduce at 320px on iOS Safari and Android Chrome; if it clips, size qrbox from the container width with a sensible upper bound.",
+      "It is now three weeks unverified. A short device check settles it for good this week: either fix it while it is small, or close it with screenshots and stop treating the scan-first workflow as a risk on small phones.",
+    step: "Open /scan at 320, 360, and 375px on iOS Safari and Android Chrome, capture before shots, and if it clips size qrbox from the container width with a sensible upper bound.",
     confidence: "Medium",
     effort: "Small",
   },
   {
-    num: 141,
-    title: "Display readable Previous condition values on equipment cards instead of raw JSON",
+    num: 76,
+    title: "Add critical item alert rules for high-priority equipment deficiencies",
+    unit: "Fleet-wide",
+    status: "Open",
+    tags: ["enhancement", "fleet-panel", "checkoff", "alerts"],
+    opened: "Jun 5, 2026",
+    why: "A missing suction unit, airway bag item, monitor component, or low oxygen counts the same as a routine supply shortage today. Marking items critical and showing them distinctly on the Fleet Panel lets supervisors spot readiness-affecting deficiencies without reading every exception.",
+    whyWeek:
+      "Safety and equipment availability are the top ranking criteria, and this is the clearest such gap in the backlog. A first slice \u2014 critical flag plus a Fleet Panel badge \u2014 delivers most of the value without building the full readiness engine.",
+    step: "Add a critical flag to item configuration, then render a text \u201cCritical\u201d badge on Fleet Panel exceptions before wiring it into records or reports.",
+    confidence: "Medium",
+    effort: "Large",
+  },
+  {
+    num: 34,
+    title: "Add local draft protection for unsaved checkoff forms",
+    unit: "Fleet-wide",
+    status: "Open",
+    tags: ["enhancement", "ux", "mobile", "performance"],
+    opened: "May 18, 2026",
+    why: "A compartment or kit form can hold several counts, checkboxes, condition values, and comments. A refresh, accidental navigation, or the mobile browser closing loses all of it, so crews redo the whole section \u2014 most often on weak station Wi-Fi.",
+    whyWeek:
+      "It is a contained, well-specified fix (device-local drafts scoped to unit, target, and shift) and also stage 1 of offline mode (#104), so this week's work builds toward the bigger operational win instead of being rework later.",
+    step: "Add a shared draft hook keyed by unit, target type/id, and shift; save on a short debounce, restore with a \u201cRecovered unsaved draft\u201d notice, and clear it after a confirmed submit.",
+    confidence: "High",
+    effort: "Medium",
+  },
+  {
+    num: 117,
+    title: "Archives graph shows 0/6 for 6/7 despite completed units",
     unit: "Fleet-wide",
     status: "Open",
     tags: [],
-    opened: "Nov 22, 2026",
-    why: 'Equipment cards show lines like Prev: {"status":"OK","value":""} under every condition item. Crews see broken-looking data on every checkoff, which slows reading and weakens trust in the saved values.',
+    opened: "Jun 8, 2026",
+    why: "The Daily Readiness graph shows 0/6 for Jun 7 even though the live data is 6/6 (EC6 was 96%, which counts as complete under the >95 rule). A duplicate trend helper uses a different 85% threshold, so supervisors and leadership see a false zero day.",
     whyWeek:
-      "It is a contained, high-visibility cleanup \u2014 a type-aware formatter in one component \u2014 that every crew sees on every compartment and shared kit.",
-    step: "Add a formatPreviousValue helper for condition, quantity, and checkbox values, and replace JSON.stringify in renderItem.",
+      "The June comment already pinpointed the cause \u2014 a leftover getTrendGroups path with its own threshold. Removing it and adding the 6/6 regression test is a bounded fix that restores trust in readiness reporting.",
+    step: "Delete or unify getTrendGroups so the graph uses the official Records grouping path, then add a regression test for six in-service units with one at 96%.",
     confidence: "High",
-    effort: "Small",
+    effort: "Medium",
   },
 ];
 
 const tagsLabel = (tags) => (tags.length ? tags.join(", ") : "none");
 
-const textIntro = `TOP 5 ISSUES TO TACKLE THIS WEEK \u2014 ${WEEK_LABEL}
+const textIntro = `TOP 5 ISSUES TO TACKLE THIS WEEK \u2014 Week of ${WEEK_LABEL}
 
-GitHub-based ranking. This replaces the earlier email, which was ranked from the app's Issues page.
-
-Active issues considered: ${CONSIDERED} open GitHub issues (${REPO}), as of Dec 4, 2026
-Summary: The highest-leverage work this week is checkoff data integrity \u2014 stop losing or overwriting crew edits \u2014 followed by safety visibility for critical equipment and two quick mobile fixes.
+Active issues considered: ${CONSIDERED} open GitHub issues (${REPO}), as of Dec 15, 2026
+${SNAPSHOT}
+Summary: With the backlog unchanged this week, the same five items remain the highest-leverage work \u2014 starting with the remaining checkoff ownership race and a quick answer on the mobile scanner.
 
 HOW I CHOSE
 I ranked every open GitHub issue by the visible improvement a fix would deliver, favoring safety, patient care, and equipment availability first; then work that blocks, slows, or causes rework in daily checkoffs; then multi-unit impact and real reported pain; then in-progress work close to done; then long-standing or quick high-visibility fixes. Vague, cosmetic, single-user, and low-visibility items were pushed down.
@@ -161,12 +162,12 @@ const htmlCards = issues
 
 const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#1e293b">
   <h1 style="margin:0 0 4px 0;font-size:24px">Top 5 issues to tackle this week</h1>
-  <p style="margin:0 0 4px 0;font-size:14px;color:#64748b">${esc(WEEK_LABEL)} \u00b7 ranked from GitHub</p>
-  <p style="margin:0 0 20px 0;font-size:12px;color:#94a3b8">This replaces the earlier email, which was ranked from the app's Issues page.</p>
+  <p style="margin:0 0 20px 0;font-size:14px;color:#64748b">${esc(WEEK_LABEL)} \u00b7 ranked from GitHub</p>
   <div style="background:#f1f5f9;border-radius:12px;padding:16px;margin-bottom:20px;font-size:14px;line-height:1.6">
     <p style="margin:0 0 6px 0"><strong>Active issues considered:</strong> ${CONSIDERED} open GitHub issues</p>
-    <p style="margin:0 0 6px 0"><strong>Source:</strong> ${REPO} (as of Dec 4, 2026)</p>
-    <p style="margin:0"><strong>Summary:</strong> The highest-leverage work this week is checkoff data integrity \u2014 stop losing or overwriting crew edits \u2014 followed by safety visibility for critical equipment and two quick mobile fixes.</p>
+    <p style="margin:0 0 6px 0"><strong>Source:</strong> ${REPO} (as of Dec 15, 2026)</p>
+    <p style="margin:0 0 6px 0"><strong>Since last week:</strong> no issues opened, closed, or updated.</p>
+    <p style="margin:0"><strong>Summary:</strong> With the backlog unchanged this week, the same five items remain the highest-leverage work \u2014 starting with the remaining checkoff ownership race and a quick answer on the mobile scanner.</p>
   </div>
   <h2 style="margin:0 0 8px 0;font-size:15px">How I chose</h2>
   <p style="margin:0 0 20px 0;font-size:13px;line-height:1.6;color:#475569">I ranked every open GitHub issue by the visible improvement a fix would deliver, favoring safety, patient care, and equipment availability first; then work that blocks, slows, or causes rework in daily checkoffs; then multi-unit impact and real reported pain; then in-progress work close to done; then long-standing or quick high-visibility fixes. Vague, cosmetic, single-user, and low-visibility items were pushed down.</p>
