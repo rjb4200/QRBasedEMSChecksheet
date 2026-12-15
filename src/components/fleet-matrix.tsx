@@ -18,7 +18,14 @@ type FleetUnit = {
   crewComplete: boolean;
   archived?: boolean;
   statusNote?: string | null;
+  lastCompleteDays?: number | null;
 };
+
+function formatLastComplete(days: number | null | undefined) {
+  if (days === null || days === undefined) return "—";
+  if (days === 0) return "Today";
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
 
 function formatCompletionTime(value: string | null | undefined) {
   if (!value) return "Complete";
@@ -112,6 +119,7 @@ export function FleetMatrix({ units }: { units: FleetUnit[]; admin?: boolean }) 
               <div className={`h-full rounded-full ${progressColor}`} style={{ width: `${unit.percentage}%` }} />
             </div>
             <p className="mt-3 font-bold">{unit.completed} of {unit.total} checks completed</p>
+            <p className="mt-1 text-sm font-semibold text-slate-500">Last complete: {formatLastComplete(unit.lastCompleteDays)}</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Link
                 href={`/units/${unit.id}`}

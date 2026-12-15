@@ -1,4 +1,5 @@
 import { getCurrentShift } from "@/lib/shifts";
+import { createAdminClient } from "@/lib/supabase/server-admin";
 type SupabaseClient = any;
 
 type UnitRow = {
@@ -86,7 +87,30 @@ export type FleetUnit = {
   crewComplete: boolean;
   archived?: boolean;
   statusNote?: string | null;
+  lastCompleteDays?: number | null;
 };
+
+type LastCompleteTargetRow = {
+  shift_date: string;
+  unit_id: string;
+  target_type: string;
+  target_id: string;
+};
+
+type LastCompleteCheckRow = {
+  shift_date: string;
+  unit_id: string;
+  target_type: string;
+  target_id: string;
+};
+
+type LastCompleteCrewRow = {
+  shift_date: string;
+  unit_id: string;
+};
+
+const LAST_COMPLETE_THRESHOLD = 0.85;
+const DAY_MS = 86_400_000;
 
 let fleetStatusCache: { data: FleetUnit[]; shiftKey: string; expiresAt: number } | null = null;
 const unitNameCollator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -136,6 +160,135 @@ function latestIso(values: Array<string | null | undefined>) {
 
 function isFleetPanelVisibleUnit(unit: { archived: boolean; status: string }) {
   return !unit.archived && (unit.status === "in_service" || unit.status === "out_of_service");
+}
+
+function lastCompleteTargetKey(target: { target_type: string; target_id: string }) {
+  return `${target.target_type}:${target.target_id}`;
+}
+
+function daysBetweenDates(from: string, to: string) {
+  const fromMs = new Date(`${from}T00:00:00.000Z`).getTime();
+  const toMs = new Date(`${to}T00:00:00.000Z`).getTime();
+  return Math.round((toMs - fromMs) / DAY_MS);
+}
+
+export function computeLastCompleteDays(args: {
+  targets: LastCompleteTargetRow[];
+  completedChecks: LastCompleteCheckRow[];
+  lockedCrews: LastCompleteCrewRow[];
+  currentShiftDate: string;
+}): Map<string, number | null> {
+  const { targets, completedChecks, lockedCrews, currentShiftDate } = args;
+
+  // Required targets grouped by unit -> day -> { nonCrewKeys, crewRequired }.
+  const requiredByUnitDay = new Map<string, Map<string, { keys: Set<string>; crewRequired: boolean }>>();
+  for (const target of targets) {
+    let dayMap = requiredByUnitDay.get(target.unit_id);
+    if (!dayMap) {
+      dayMap = new Map();
+      requiredByUnitDay.set(target.unit_id, dayMap);
+    }
+    let entry = dayMap.get(target.shift_date);
+    if (!entry) {
+      entry = { keys: new Set(), crewRequired: false };
+      dayMap.set(target.shift_date, entry);
+    }
+    if (target.target_type === "crew") {
+      entry.crewRequired = true;
+    } else {
+      entry.keys.add(lastCompleteTargetKey(target));
+    }
+  }
+
+  // Completed checks grouped by unit -> day -> set of target keys.
+  const completedByUnitDay = new Map<string, Map<string, Set<string>>>();
+  for (const check of completedChecks) {
+    let dayMap = completedByUnitDay.get(check.unit_id);
+    if (!dayMap) {
+      dayMap = new Map();
+      completedByUnitDay.set(check.unit_id, dayMap);
+    }
+    let keys = dayMap.get(check.shift_date);
+    if (!keys) {
+      keys = new Set();
+      dayMap.set(check.shift_date, keys);
+    }
+    keys.add(lastCompleteTargetKey(check));
+  }
+
+  // Locked crews grouped by unit -> set of days.
+  const crewByUnitDay = new Map<string, Set<string>>();
+  for (const crew of lockedCrews) {
+    let days = crewByUnitDay.get(crew.unit_id);
+    if (!days) {
+      days = new Set();
+      crewByUnitDay.set(crew.unit_id, days);
+    }
+    days.add(crew.shift_date);
+  }
+
+  const result = new Map<string, number | null>();
+  for (const [unitId, dayMap] of requiredByUnitDay) {
+    let lastQualifyingDate: string | null = null;
+    for (const [day, entry] of dayMap) {
+      const required = entry.keys.size + (entry.crewRequired ? 1 : 0);
+      if (required === 0) continue;
+
+      const completedKeys = completedByUnitDay.get(unitId)?.get(day) ?? new Set<string>();
+      let completed = 0;
+      for (const key of entry.keys) {
+        if (completedKeys.has(key)) completed += 1;
+      }
+      if (entry.crewRequired && (crewByUnitDay.get(unitId)?.has(day) ?? false)) {
+        completed += 1;
+      }
+
+      if (completed / required >= LAST_COMPLETE_THRESHOLD) {
+        if (lastQualifyingDate === null || day > lastQualifyingDate) lastQualifyingDate = day;
+      }
+    }
+
+    result.set(unitId, lastQualifyingDate === null ? null : daysBetweenDates(lastQualifyingDate, currentShiftDate));
+  }
+
+  return result;
+}
+
+export async function getUnitLastCompleteDays(unitIds: string[]) {
+  if (unitIds.length === 0) return new Map<string, number | null>();
+
+  const supabase = createAdminClient();
+  const currentShift = getCurrentShift();
+
+  const [{ data: targets }, { data: checks }, { data: crews }] = await Promise.all([
+    supabase
+      .from("daily_checkoff_targets")
+      .select("shift_date, unit_id, target_type, target_id")
+      .eq("shift_period", "daily")
+      .eq("requirement_status", "required")
+      .in("unit_id", unitIds),
+    supabase
+      .from("compartment_checks")
+      .select("shift_date, unit_id, target_type, target_id")
+      .eq("shift_period", "daily")
+      .eq("status", "completed")
+      .in("unit_id", unitIds),
+    supabase
+      .from("daily_unit_crews")
+      .select("shift_date, unit_id, provider_names")
+      .eq("shift_period", "daily")
+      .eq("locked", true)
+      .in("unit_id", unitIds),
+  ]);
+
+  return computeLastCompleteDays({
+    targets: (targets ?? []) as LastCompleteTargetRow[],
+    completedChecks: (checks ?? []) as LastCompleteCheckRow[],
+    lockedCrews: ((crews ?? []) as Array<{ shift_date: string; unit_id: string; provider_names: string | null }>)
+      .filter((crew) => isNonBlank(crew.provider_names))
+      .map((crew) => ({ shift_date: crew.shift_date, unit_id: crew.unit_id })),
+    currentShiftDate: currentShift.shiftDate,
+  });
 }
 
 export async function getFleetStatus(supabase: SupabaseClient) {
@@ -219,7 +372,7 @@ export async function getFleetStatus(supabase: SupabaseClient) {
     ]
     : unitRows.map((unit) => ({ ...unit, oosAt: unit.oos_at, oosByName: unit.oos_by_name, archived: false, statusNote: null, ledgerTotalCompartments: null }));
 
-  const result = unitSources.filter(isFleetPanelVisibleUnit).map((unit) => {
+  const result: FleetUnit[] = unitSources.filter(isFleetPanelVisibleUnit).map((unit) => {
     const group = unitCheckMap.get(unit.id) ?? { all: [] as CheckRow[], completed: [] as CheckRow[], inProgress: [] as CheckRow[], exceptionCount: 0 };
     const crew = crewMap.get(unit.id);
     const crewComplete = Boolean(crew?.locked && isNonBlank(crew.provider_names));
@@ -245,6 +398,7 @@ export async function getFleetStatus(supabase: SupabaseClient) {
       oosAt: unit.oosAt,
       oosByName: unit.oosByName,
       statusNote: unit.statusNote,
+      lastCompleteDays: null,
       percentage: total === 0 ? 0 : Math.round((completed / total) * 100),
     };
   });
@@ -255,6 +409,11 @@ export async function getFleetStatus(supabase: SupabaseClient) {
 
     return a.id.localeCompare(b.id);
   });
+
+  const lastCompleteMap = await getUnitLastCompleteDays(result.map((unit) => unit.id));
+  for (const unit of result) {
+    unit.lastCompleteDays = lastCompleteMap.get(unit.id) ?? null;
+  }
 
   fleetStatusCache = { data: result, shiftKey, expiresAt: Date.now() + 60_000 };
 
