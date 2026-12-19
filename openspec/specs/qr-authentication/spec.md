@@ -1,4 +1,10 @@
-## ADDED Requirements
+# QR Checkoff Access Specification
+
+## Purpose
+
+Define how QR links and the scanner open compartment checkoffs for units in service.
+
+## Requirements
 
 ### Requirement: QR codes encode compartment checkoff URLs
 Each physical QR code SHALL encode a complete absolute web URL in the format `https://app-host/checkoff/{unit-id}/{compartment-id}` that navigates directly to the checkoff form for that specific compartment.
@@ -45,9 +51,14 @@ The QR scanner SHALL use the device camera to read QR codes and navigate to the 
 - **WHEN** camera detects a QR code not matching the expected format
 - **THEN** an error message is displayed and the user remains on the scan screen
 
-### Requirement: Unit must be in-service to access checkoff
-The system SHALL only allow checkoff access for units marked as "In-Service."
+### Requirement: Non-archived units can be checked regardless of service status
+The system SHALL allow normal QR checkoff access for in-service and out-of-service units that are not archived. Existing access and target-validation rules SHALL continue to apply.
 
 #### Scenario: Scanning QR for out-of-service unit
-- **WHEN** user scans a QR code for a unit marked "Out-of-Service"
-- **THEN** an error message indicates the unit is not in service
+- **WHEN** a crew member scans a valid compartment or kit QR code for a non-archived unit marked Out of Service
+- **THEN** the standard checkoff form opens and accepts the normal save and submit actions
+- **AND** the checkoff flow shows no new OOS-specific banner, prompt, or confirmation step
+
+#### Scenario: Scanning QR for an archived unit or invalid target
+- **WHEN** a QR code refers to an archived unit or a target that does not belong to the unit
+- **THEN** it does not open an editable checkoff

@@ -14,11 +14,15 @@ The admin dashboard SHALL display a top-level Fleet page showing all units with 
 - **THEN** all units are displayed in a grid with their current status
 
 ### Requirement: Each unit shows compartment completion percentage
-Each unit in the fleet matrix SHALL display the percentage of compartments completed for the current shift.
+Each unit in the fleet matrix SHALL display current-shift completion progress using eligible required actions, including compartment, kit, and crew confirmation. The matrix SHALL NOT award progress for optional OOS completions.
 
 #### Scenario: Unit shows completion percentage
-- **WHEN** admin views the fleet matrix
-- **THEN** each unit displays "X of Y compartments completed (Z%)"
+- **WHEN** an admin views the fleet matrix and a unit has eligible required actions
+- **THEN** its displayed completed and required counts and percentage SHALL reflect only eligible actions and completions
+
+#### Scenario: No actions are required
+- **WHEN** a unit has no eligible required actions for the current shift
+- **THEN** the matrix SHALL show that completion progress is not applicable
 
 ### Requirement: Units can be toggled In-Service or Out-of-Service
 The admin dashboard SHALL provide a toggle to set each unit's status to "In-Service" or "Out-of-Service."
@@ -172,7 +176,7 @@ The system SHALL invalidate cached Fleet Matrix status after a unit service-stat
 - **THEN** the next Fleet Matrix render reflects the unit's current service status without waiting for the prior cache lifetime to expire
 
 ### Requirement: Fleet Matrix shows days since last complete checkoff
-The Fleet Matrix SHALL display, on each unit card, the number of operational days since that unit's most recent day where at least 85 percent of its required checkoff actions were completed. The crew-confirmation action SHALL count toward both the required and completed totals. Out-of-service units SHALL also display the indicator.
+The Fleet Matrix SHALL display, on each unit card, the number of operational days since that unit's most recent day where at least 85 percent of its required checkoff actions were completed. An eligible crew confirmation counts toward both totals, and optional OOS work counts toward neither. OOS units SHALL also display the indicator.
 
 #### Scenario: Unit was complete recently
 - **WHEN** a unit's most recent qualifying day was 2 operational days ago

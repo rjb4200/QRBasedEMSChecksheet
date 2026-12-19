@@ -1,4 +1,10 @@
-## ADDED Requirements
+# Provider Analytics Specification
+
+## Purpose
+
+Define how check duration and discrepancy data are summarized by provider and filtered for review.
+
+## Requirements
 
 ### Requirement: Time-to-complete is tracked per compartment
 The system SHALL record the time duration from when a user opens a compartment form to when they submit it.
@@ -38,3 +44,14 @@ Time-on-page data SHALL NOT trigger automatic alerts or flag users - it is avail
 #### Scenario: Time data available for review
 - **WHEN** admin views an employee's analytics
 - **THEN** time-on-page data is displayed but no automated flags are shown
+
+### Requirement: OOS checkoffs are excluded from provider metrics
+Provider Analytics SHALL exclude checkoffs completed while the unit is out of service from completed counts, average duration, discrepancy rate, and tracked item counts. Later service changes SHALL NOT reclassify a past submission.
+
+#### Scenario: A provider completes work during an OOS interval
+- **WHEN** a provider submits an OOS checkoff and the unit later returns to service
+- **THEN** Provider Analytics SHALL exclude that submission from the provider's metrics
+
+#### Scenario: In-service work precedes an OOS interval
+- **WHEN** a provider submits an in-service checkoff and the unit is later marked OOS
+- **THEN** the eligible in-service submission SHALL still contribute to provider metrics

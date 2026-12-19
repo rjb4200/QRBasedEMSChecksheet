@@ -29,23 +29,28 @@ The Records page SHALL list every unit that was active or out of service for the
 - **AND** the current service status SHALL NOT determine whether the unit appears
 
 ### Requirement: Records show readiness state for each unit
-The Records page SHALL classify each unit row as checked, incomplete, not started, or not required for the selected date.
+The Records page SHALL classify each unit row as checked, incomplete, not started, or not required for the selected date. When a unit is required, its readiness state and displayed completion totals SHALL use eligible actions and eligible completion evidence.
 
 #### Scenario: Unit is checked
 - **WHEN** a required unit has date-specific completion evidence above the complete threshold
 - **THEN** the unit row SHALL show a checked readiness state
 
 #### Scenario: Unit is incomplete
-- **WHEN** a required unit has date-specific activity but does not meet the complete threshold
+- **WHEN** a required unit has date-specific required checkoff activity but does not meet the complete threshold
 - **THEN** the unit row SHALL show an incomplete readiness state
 
 #### Scenario: Unit is not started
-- **WHEN** a required unit has no date-specific checkoff, crew lock, archive, or activity evidence
+- **WHEN** a required unit has no date-specific activity for required work
 - **THEN** the unit row SHALL show a not started readiness state
 
 #### Scenario: Unit is not required
-- **WHEN** a unit was out of service, archived for that date, or otherwise not required for daily checks
+- **WHEN** a unit is out of service, archived for that date, or otherwise not required for daily checks
 - **THEN** the unit row SHALL show a not required readiness state
+
+#### Scenario: Optional checkoff is saved while OOS
+- **WHEN** a supervisor reviews a date with saved OOS checkoffs
+- **THEN** the saved checkoff details SHALL remain available for review
+- **AND** their completion SHALL NOT contribute to readiness totals or make the unit checked, including when the unit returned to service during that day
 
 ### Requirement: Records include daily crew names and comments
 The Records page SHALL display saved crew names and saved Daily Unit Comments for the matching unit, selected date, and shift period when they exist.

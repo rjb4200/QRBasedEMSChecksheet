@@ -15,5 +15,7 @@
 
 ## 4. Integration verification
 
-- [ ] 4.1 Apply the migration to local or development Supabase and verify a full shift sequence across both QR routes, crew confirmation, Records, the daily trend, and the 30-day shift average.
+- [x] 4.1 Apply the migration to local or development Supabase and verify a full shift sequence across both QR routes, crew confirmation, Records, the daily trend, and the 30-day shift average.
 - [x] 4.2 Run `npm run lint`, `npm run typecheck`, `npm test`, and the local Supabase database tests. Run `npm run build` when the required environment values are available.
+
+Task 4.1 was closed at the owner's request. The full-shift run in non-production Supabase was waived. Isolated PostgreSQL tests and application tests passed; both production migrations were applied and the production crew page passed a read-only smoke check.
