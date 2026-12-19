@@ -102,7 +102,7 @@ export default async function PrintDailyRecordPage({ searchParams }: { searchPar
                   {statusLabels[record.checkStatus]}
                   {record.checkStatus === "checked" ? <><br /><span className="font-normal">{formatTimeOnly(record.submittedAt)}</span></> : null}
                 </td>
-                <td className="p-2 align-top font-bold">{record.completedCompartments}/{record.totalCompartments}<br />{record.completionPercentage}%</td>
+                 <td className="p-2 align-top font-bold">{record.totalCompartments > 0 ? <>{record.completedCompartments}/{record.totalCompartments}<br />{record.completionPercentage}%</> : "N/A"}</td>
                 <td className="p-2 align-top">
                   {record.restockingList.length === 0 ? "" : restockingListText(record.restockingList)}
                 </td>

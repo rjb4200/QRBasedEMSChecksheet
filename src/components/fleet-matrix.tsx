@@ -65,6 +65,10 @@ function getPrimaryBadge(unit: FleetUnit) {
     return { label: unit.archived ? "Archived" : "Out of Service", className: "bg-slate-100 text-slate-700 border-slate-300", ariaLabel: `${unit.name} is ${unit.archived ? "archived" : "out of service"}` };
   }
 
+  if (unit.total === 0) {
+    return { label: "Not Required", className: "bg-slate-100 text-slate-700 border-slate-300", ariaLabel: `${unit.name} has no required checks` };
+  }
+
   if (unit.total > 0 && unit.completed >= unit.total) {
     const label = formatCompletionTime(unit.completedAt);
     return { label, className: "bg-green-100 text-green-800 border-green-200", ariaLabel: unit.completedAt ? `${unit.name} complete at ${label}` : `${unit.name} complete` };
@@ -106,7 +110,7 @@ export function FleetMatrix({ units }: { units: FleetUnit[]; admin?: boolean }) 
                   </p>
                 ) : null}
               </div>
-              <div className={`rounded-2xl px-4 py-3 text-xl font-black text-white ${isOutOfService ? "bg-slate-500" : "bg-slate-950"}`}>{unit.percentage}%</div>
+              <div className={`rounded-2xl px-4 py-3 text-xl font-black text-white ${isOutOfService ? "bg-slate-500" : "bg-slate-950"}`}>{unit.total > 0 ? `${unit.percentage}%` : "N/A"}</div>
             </div>
             <div className="mt-4 flex flex-wrap gap-2" aria-label={`Operational status badges for ${unit.name}`}>
               <StatusBadge ariaLabel={primaryBadge.ariaLabel} className={primaryBadge.className}>{primaryBadge.label}</StatusBadge>
@@ -118,7 +122,7 @@ export function FleetMatrix({ units }: { units: FleetUnit[]; admin?: boolean }) 
             <div className="mt-5 h-4 overflow-hidden rounded-full bg-slate-200">
               <div className={`h-full rounded-full ${progressColor}`} style={{ width: `${unit.percentage}%` }} />
             </div>
-            <p className="mt-3 font-bold">{unit.completed} of {unit.total} checks completed</p>
+            <p className="mt-3 font-bold">{unit.total > 0 ? `${unit.completed} of ${unit.total} checks completed` : "No checks required"}</p>
             <p className="mt-1 text-sm font-semibold text-slate-500">Last complete: {formatLastComplete(unit.lastCompleteDays)}</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Link

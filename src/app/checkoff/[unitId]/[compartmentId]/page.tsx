@@ -81,9 +81,6 @@ export default async function CheckoffPage({ params, searchParams }: { params: P
   ]);
 
   if (!unit || !compartment) redirect("/units");
-  if (unit.status !== "in_service") {
-    return <main className="min-h-screen bg-slate-100 p-5"><div className="rounded-3xl bg-red-50 p-5 font-bold text-red-800">{unit.name} is out of service.</div></main>;
-  }
 
   const pending = await getPendingMonthlyCheck(supabase, unit);
   if (pending) return <UnitMonthlyCheckGate unit={unit} pending={pending} />;

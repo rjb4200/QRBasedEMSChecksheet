@@ -1,4 +1,5 @@
-import { getArchiveCheckedBy, getArchiveShiftName, getCompletionPercentage } from "@/lib/records/daily-record-builder";
+import { getArchiveCheckedBy, getArchiveShiftName, getCheckStatus, getCompletionPercentage } from "@/lib/records/daily-record-builder";
+import type { ReadinessProgress } from "@/lib/daily-unit-progress";
 import { getSingleRow } from "@/lib/records/row-utils";
 import type { ArchiveRow, CheckRow, CommentRow, CrewRow, DailyUnitRecord, SectionComment, SectionCommentRow, UnitRow } from "@/lib/records/types";
 
@@ -23,8 +24,9 @@ export function buildFallbackDailyUnitRecords(params: {
   archivesForDate: ArchiveRow[];
   crewsForDate: CrewRow[];
   unitStatusMap: Map<string, string>;
+  progress?: ReadinessProgress;
 }) {
-  const { date, archiveMap, crewMap, commentMap, checkMap, sectionCommentMap, checksForDate, archivesForDate, crewsForDate, unitStatusMap } = params;
+  const { date, archiveMap, crewMap, commentMap, checkMap, sectionCommentMap, checksForDate, archivesForDate, crewsForDate, unitStatusMap, progress } = params;
   const fallbackUnits = new Map<string, UnitRow>();
 
   for (const check of checksForDate) {
@@ -50,10 +52,11 @@ export function buildFallbackDailyUnitRecords(params: {
     const comments = commentMap.get(`${unit.id}:${date}:daily`) ?? "";
     const crewLocked = Boolean(crew?.locked && crew.provider_names?.trim());
     const checksForUnit = checkMap.get(`${unit.id}:${date}:daily`) ?? [];
+    const eligible = progress?.get(`${unit.id}:${date}:daily`);
     const baseTotal = archive?.total_compartments ?? checksForUnit.length;
     const baseCompleted = archive?.completed_compartments ?? checksForUnit.filter((check) => check.status === "completed").length;
-    const totalCompartments = baseTotal + 1;
-    const completedCompartments = baseCompleted + (crewLocked ? 1 : 0);
+    const totalCompartments = eligible?.required_actions ?? (unit.status === "in_service" ? baseTotal + 1 : 0);
+    const completedCompartments = eligible?.completed_actions ?? (unit.status === "in_service" ? baseCompleted + (crewLocked ? 1 : 0) : 0);
     const completionPercentage = getCompletionPercentage(completedCompartments, totalCompartments);
 
     records.push({
@@ -68,7 +71,10 @@ export function buildFallbackDailyUnitRecords(params: {
       archived: false,
       statusNote: "",
       archiveStatus: archive?.status ?? "no_record",
-      checkStatus: unit.status === "in_service" ? (completionPercentage > 95 ? "checked" : checksForUnit.length > 0 || crewLocked || archive ? "incomplete" : "not_started") : "not_required",
+      checkStatus: getCheckStatus({
+        unitStatus: unit.status, archived: false, totalCompartments, completionPercentage,
+        hasActivity: eligible?.has_activity ?? Boolean(checksForUnit.length > 0 || crewLocked || archive),
+      }),
       completedCompartments,
       totalCompartments,
       completionPercentage,
@@ -79,7 +85,7 @@ export function buildFallbackDailyUnitRecords(params: {
       comments,
       crewLocked,
       startedAt: archive?.started_at ?? null,
-      submittedAt: archive?.submitted_at ?? null,
+      submittedAt: eligible ? eligible.completed_at : archive?.submitted_at ?? null,
       lastActivityAt: archive?.last_activity_at ?? null,
       timeToCompleteSeconds: archive?.time_to_complete_seconds ?? null,
       checkedByName: getArchiveCheckedBy(archive),

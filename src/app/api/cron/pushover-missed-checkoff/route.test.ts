@@ -33,7 +33,7 @@ function request(slot: "initial" | "follow-up" = "initial", scheduledAt = slot =
 }
 
 type Row = Record<string, unknown>;
-type Table = "units" | "compartment_checks" | "daily_unit_crews" | "admin_users";
+type Table = "units" | "compartment_checks" | "daily_unit_crews" | "daily_checkoff_unit_progress" | "admin_users";
 
 function unit(name: string, equipment = 5, overrides: Row = {}) {
   return {
@@ -93,7 +93,7 @@ function mockDatabase(tables: Partial<Record<Table, Row[]>>, failedTable?: Table
       };
     }
 
-    if (!Object.hasOwn(tables, table)) throw new Error(`Unexpected table: ${table}`);
+    if (!Object.hasOwn(tables, table) && table !== "daily_checkoff_unit_progress") throw new Error(`Unexpected table: ${table}`);
     const filters: Array<(row: Row) => boolean> = [];
     const result = () => ({
       data: tables[table]?.filter((row) => filters.every((filter) => filter(row))) ?? [],
@@ -115,6 +115,7 @@ function mockDatabase(tables: Partial<Record<Table, Row[]>>, failedTable?: Table
         return query.neq(column, value);
       },
       order: () => query,
+      range: async () => result(),
       single: async () => ({ ...result(), data: result().data[0] }),
       then(resolve: (value: ReturnType<typeof result>) => unknown) {
         return Promise.resolve(result()).then(resolve);
@@ -178,6 +179,26 @@ describe("Pushover missed-checkoff cron", () => {
       { unitName: "EC2", completedCompartments: 0, totalCompartments: 6, completionPercentage: 0 },
       { unitName: "EC3", completedCompartments: 0, totalCompartments: 6, completionPercentage: 0 },
     ]);
+  });
+
+  it("uses eligible progress after return and omits units with no required checks", async () => {
+    mockDatabase({
+      units: [unit("Returned"), unit("OptionalOnly"), unit("Out", 5, { status: "out_of_service" })],
+      compartment_checks: [...completedChecks("Returned", 5), ...completedChecks("OptionalOnly", 5), check("Out")],
+      daily_unit_crews: [crew("Returned"), crew("OptionalOnly")],
+      daily_checkoff_unit_progress: [
+        { unit_id: "Returned", shift_date: shiftDate, shift_period: "daily", required_actions: 2, completed_actions: 1 },
+        { unit_id: "OptionalOnly", shift_date: shiftDate, shift_period: "daily", required_actions: 0, completed_actions: 0 },
+      ],
+      admin_users: [recipient("initial")],
+    });
+
+    const response = await GET(request());
+    expect(await response.json()).toMatchObject({ incompleteCount: 1 });
+    expect(await getAllUnits(shiftDate)).toEqual([
+      { unitName: "Returned", completedCompartments: 1, totalCompartments: 2, completionPercentage: 50 },
+    ]);
+    expect(deliveredPayload().message).toContain("50% (1 of 2 checks)");
   });
 
   it("logs a failed progress read and sends nothing", async () => {

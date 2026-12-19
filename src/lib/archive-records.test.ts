@@ -122,6 +122,27 @@ describe("Daily Readiness completion records", () => {
     expect(records.find((record) => record.unitId === "unit-2")).toMatchObject({ completedCompartments: 4, totalCompartments: 5, completionPercentage: 80, checkStatus: "incomplete" });
   });
 
+  it("retains optional submissions for review without treating them as required or complete", () => {
+    const date = "2026-06-10";
+    const definitions = { shift_date: date, shift_period: "daily", in_progress_actions: 0, has_activity: true, crew_required: false, crew_completed: false, completed_at: null };
+    const records = buildLedgerBackedDailyUnitRecords({
+      date, ledgers: [ledger(date, 1), ledger(date, 2)], archives: [], comments: [],
+      crews: [crew(date, 2)],
+      checks: [...completedChecks(date, 1, 3), ...completedChecks(date, 2, 3)],
+      sectionComments: [{ shift_date: date, shift_period: "daily", unit_id: "unit-2", source_name: "Cab", comment: "Checked while OOS" }],
+      progress: new Map([
+        [`unit-1:${date}:daily`, { ...definitions, unit_id: "unit-1", required_actions: 2, completed_actions: 1 }],
+        [`unit-2:${date}:daily`, { ...definitions, unit_id: "unit-2", required_actions: 0, completed_actions: 0 }],
+      ]),
+    });
+    expect(records[0]).toMatchObject({ checkStatus: "incomplete", completedCompartments: 1, totalCompartments: 2 });
+    expect(records[1]).toMatchObject({
+      checkStatus: "not_required", completedCompartments: 0, totalCompartments: 0,
+      providerNames: "Smith / Jones", sectionComments: [{ sourceName: "Cab", comment: "Checked while OOS" }],
+    });
+    expect(groupFor(date, records)).toMatchObject({ completedInServiceUnits: 0, totalInServiceUnits: 1 });
+  });
+
   it("returns safe zero groups for dates with no records", () => {
     expect(groupDailyUnitRecords([], ["2026-06-10"])).toEqual([{ date: "2026-06-10", completedInServiceUnits: 0, totalInServiceUnits: 0, records: [] }]);
   });

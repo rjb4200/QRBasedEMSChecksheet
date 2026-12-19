@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { ADMIN_COOKIE_NAME, getAdminSessionPrincipal } from "@/lib/auth/admin-session";
 import { refreshDailyUnitLedgers, upsertTodayUnitLedger } from "@/lib/daily-unit-ledgers";
 import { invalidateFleetStatusCache } from "@/lib/fleet";
 import { getCurrentShift } from "@/lib/shifts";
@@ -113,22 +115,33 @@ export async function createUnit(formData: FormData) {
 }
 
 export async function toggleUnitStatus(formData: FormData) {
+  const principal = await getAdminSessionPrincipal((await cookies()).get(ADMIN_COOKIE_NAME)?.value);
+  if (!principal) throw new Error("Unauthorized");
+
   const parsed = z.object({ id: z.string().uuid(), status: z.enum(["in_service", "out_of_service"]), statusNote: z.string().optional() }).parse({
     id: formData.get("id"),
     status: formData.get("status"),
     statusNote: formData.get("status_note") || undefined,
   });
   const supabase = createAdminClient();
-  const actor = await getCurrentAdminLogActor();
+  const shift = getCurrentShift();
   const { data: before } = await supabase.from("units").select("name, status, oos_at, oos_by_name").eq("id", parsed.id).maybeSingle();
-  const nextOosAt = parsed.status === "out_of_service" ? new Date().toISOString() : null;
-  const nextOosByName = parsed.status === "out_of_service" ? actor.actorName ?? "Admin" : null;
-  const { error } = await supabase.from("units").update({ status: parsed.status, oos_at: nextOosAt, oos_by_name: nextOosByName }).eq("id", parsed.id);
+  const { data: changed, error } = await supabase.rpc("set_unit_checkoff_service_status", {
+    p_unit_id: parsed.id,
+    p_status: parsed.status,
+    p_shift_date: shift.shiftDate,
+    p_shift_period: shift.shiftPeriod,
+    p_actor_id: principal.id,
+    p_actor_name: principal.username,
+    p_status_note: parsed.statusNote ?? null,
+  });
   if (error) throw new Error(error.message);
-  await upsertTodayUnitLedger(supabase, parsed.id, { status: parsed.status, statusNote: parsed.status === "in_service" ? null : parsed.statusNote });
+  if (!changed) return;
+
   invalidateFleetStatusCache();
   await logSystemEvent({
-    ...actor,
+    actorId: principal.id,
+    actorName: principal.username,
     actorType: "admin",
     area: "fleet",
     action: "unit.status_changed",
@@ -136,7 +149,7 @@ export async function toggleUnitStatus(formData: FormData) {
     targetId: parsed.id,
     targetName: before?.name ?? null,
     beforeData: { status: before?.status ?? null, oos_at: before?.oos_at ?? null, oos_by_name: before?.oos_by_name ?? null },
-    afterData: { status: parsed.status, status_note: parsed.status === "in_service" ? null : parsed.statusNote ?? null, oos_at: nextOosAt, oos_by_name: nextOosByName },
+    afterData: { status: parsed.status, status_note: parsed.status === "in_service" ? null : parsed.statusNote ?? null },
   });
   revalidatePath("/");
   revalidatePath("/admin/units");

@@ -150,7 +150,7 @@ export async function generateDailyChecksheetsPdf(date: string) {
       record.unitName,
       `${record.unitStatus.replaceAll("_", " ")}${record.archived ? " / archived" : ""}`,
       statusText,
-      `${record.completedCompartments}/${record.totalCompartments}  ${record.completionPercentage}%`,
+       record.totalCompartments > 0 ? `${record.completedCompartments}/${record.totalCompartments}  ${record.completionPercentage}%` : "N/A",
       restockingText,
       truncateText(record.comments || "-", 160),
       [

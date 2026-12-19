@@ -6,6 +6,7 @@ import { buildLedgerBackedDailyUnitRecords } from "@/lib/records/daily-record-bu
 import { buildCommentMap, buildFallbackDailyUnitRecords, buildSectionCommentMap } from "@/lib/records/daily-record-fallback";
 import { groupDailyUnitRecords } from "@/lib/records/daily-record-groups";
 import { getMonthlyAcknowledgements } from "@/lib/monthly-check-records";
+import { getReadinessProgress } from "@/lib/daily-unit-progress";
 import type { ArchiveRow, ArchiveSearchParams, CheckRow, CommentRow, CrewRow, DailyUnitRecord, ItemRow, LedgerRow, SectionCommentRow, UnitRow } from "@/lib/records/types";
 
 export async function getLedgerBackedDailyUnitRecordsForDate(params: { date: string; unitId?: string }) {
@@ -63,7 +64,7 @@ export async function getLedgerBackedDailyUnitRecordsForDate(params: { date: str
     archivesQuery = archivesQuery.eq("unit_id", params.unitId);
   }
 
-  const [{ data: ledgers }, { data: archives }, { data: crews }, { data: checks }, { data: comments }, { data: sectionComments }, { data: compartmentItems }, { data: kitItems }, acknowledgements] = await Promise.all([
+  const [{ data: ledgers }, { data: archives }, { data: crews }, { data: checks }, { data: comments }, { data: sectionComments }, { data: compartmentItems }, { data: kitItems }, acknowledgements, progress] = await Promise.all([
     ledgerQuery,
     archivesQuery,
     crewsQuery,
@@ -73,6 +74,7 @@ export async function getLedgerBackedDailyUnitRecordsForDate(params: { date: str
     supabase.from("unit_compartment_items").select("id, par_level, input_type, equipment_catalog(name)"),
     supabase.from("kit_items").select("id, par_level, input_type, equipment_catalog(name)"),
     getMonthlyAcknowledgements(supabase, params.date, params.date, params.unitId),
+    getReadinessProgress(supabase, params.date, params.date, params.unitId),
   ]);
   const itemMap = new Map([...(compartmentItems ?? []), ...(kitItems ?? [])].map((item) => [item.id, item as ItemRow]));
 
@@ -85,6 +87,7 @@ export async function getLedgerBackedDailyUnitRecordsForDate(params: { date: str
     comments: (comments ?? []) as CommentRow[],
     sectionComments: (sectionComments ?? []) as SectionCommentRow[],
     itemMap,
+    progress,
   }).map((record): DailyUnitRecord => ({
     ...record, monthlyAcknowledgement: acknowledgements.get(`${record.unitId}:${record.date}`),
   }));
@@ -163,7 +166,7 @@ export async function getDailyUnitRecords(params: ArchiveSearchParams) {
     sectionCommentsQuery = sectionCommentsQuery.eq("unit_id", params.unitId);
   }
 
-  const [{ data: units }, { data: ledgers }, { data: archives }, { data: crews }, { data: checks }, { data: comments }, { data: sectionComments }, acknowledgements] = await Promise.all([
+  const [{ data: units }, { data: ledgers }, { data: archives }, { data: crews }, { data: checks }, { data: comments }, { data: sectionComments }, acknowledgements, progress] = await Promise.all([
     unitsQuery,
     ledgerQuery,
     supabase
@@ -181,6 +184,7 @@ export async function getDailyUnitRecords(params: ArchiveSearchParams) {
     commentsQuery,
     sectionCommentsQuery,
     getMonthlyAcknowledgements(supabase, range.from, range.to, params.unitId),
+    getReadinessProgress(supabase, range.from, range.to, params.unitId),
   ]);
 
   const unitRows = (units ?? []) as UnitRow[];
@@ -223,6 +227,7 @@ export async function getDailyUnitRecords(params: ArchiveSearchParams) {
         comments: commentRows.filter((row) => row.shift_date === date),
         sectionComments: sectionCommentRows.filter((row) => row.shift_date === date),
         unitStatusMap,
+        progress,
       }));
 
       continue;
@@ -239,6 +244,7 @@ export async function getDailyUnitRecords(params: ArchiveSearchParams) {
       archivesForDate: archiveRows.filter((row) => row.shift_date === date && row.shift_period === "daily"),
       crewsForDate: crewRows.filter((row) => row.shift_date === date && row.shift_period === "daily"),
       unitStatusMap,
+      progress,
     }));
   }
 

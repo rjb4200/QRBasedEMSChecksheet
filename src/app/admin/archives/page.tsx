@@ -129,7 +129,7 @@ function RecordCard({ record }: { record: DailyUnitRecord }) {
       </div>
       <div className="mt-4 grid gap-3 text-sm md:grid-cols-3">
         <div className="rounded-2xl bg-slate-100 p-3"><p className="text-xs font-black uppercase text-slate-500">Sections</p><p className="mt-1 font-black">{record.completedCompartments}/{record.totalCompartments}</p></div>
-        <div className="rounded-2xl bg-slate-100 p-3"><p className="text-xs font-black uppercase text-slate-500">Completion</p><p className="mt-1 font-black">{record.completionPercentage}%</p></div>
+        <div className="rounded-2xl bg-slate-100 p-3"><p className="text-xs font-black uppercase text-slate-500">Completion</p><p className="mt-1 font-black">{record.totalCompartments > 0 ? `${record.completionPercentage}%` : "N/A"}</p></div>
         <div className="rounded-2xl bg-slate-100 p-3"><p className="text-xs font-black uppercase text-slate-500">Exceptions</p><p className="mt-1 font-black">{record.exceptions.length}</p></div>
       </div>
       <div className="mt-4 grid gap-3 text-sm md:grid-cols-2">

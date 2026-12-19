@@ -20,9 +20,9 @@ export function groupDailyUnitRecords(records: DailyUnitRecord[], dates?: string
       records: [],
     };
 
-    if (record.unitStatus === "in_service") {
+    if (record.checkStatus !== "not_required") {
       group.totalInServiceUnits += 1;
-      if (record.completionPercentage > 95) {
+      if (record.checkStatus === "checked") {
         group.completedInServiceUnits += 1;
       }
     }

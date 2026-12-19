@@ -4,19 +4,23 @@ vi.mock("@/lib/shifts", () => ({
   getCurrentShift: () => ({ shiftDate: "2026-07-18", shiftPeriod: "daily" }),
 }));
 
+const { progressRows, lastCompleteRows } = vi.hoisted(() => ({ progressRows: vi.fn(), lastCompleteRows: vi.fn() }));
+
 vi.mock("@/lib/supabase/server-admin", () => {
   const query = {
     select: () => query,
     eq: () => query,
     in: () => query,
-    then: (resolve: (value: { data: never[] }) => void) => resolve({ data: [] }),
+    order: () => query,
+    range: () => Promise.resolve({ data: progressRows() ?? [] }),
+    then: (resolve: (value: { data: unknown[] }) => void) => resolve({ data: lastCompleteRows() ?? [] }),
   };
   return {
     createAdminClient: () => ({ from: () => query }),
   };
 });
 
-import { computeLastCompleteDays, getFleetStatus, invalidateFleetStatusCache } from "@/lib/fleet";
+import { getFleetStatus, invalidateFleetStatusCache } from "@/lib/fleet";
 
 type Rows = Record<string, unknown[]>;
 
@@ -60,6 +64,8 @@ function unit(name: string) {
 }
 
 afterEach(() => {
+  progressRows.mockReset();
+  lastCompleteRows.mockReset();
   invalidateFleetStatusCache();
 });
 
@@ -92,90 +98,22 @@ describe("getFleetStatus", () => {
 
     expect(fleet.map((currentUnit) => currentUnit.name)).toEqual(["EC2", "EC10"]);
   });
-});
 
-describe("computeLastCompleteDays", () => {
-  const target = (unit_id: string, day: string, type: string, id: string) => ({ shift_date: day, unit_id, target_type: type, target_id: id });
-  const completed = (unit_id: string, day: string, type: string, id: string) => ({ shift_date: day, unit_id, target_type: type, target_id: id });
-  const crew = (unit_id: string, day: string) => ({ shift_date: day, unit_id });
+  it("uses eligible progress and keeps last-complete history for OOS and returned units", async () => {
+    const date = "2026-07-18";
+    const progress = { shift_date: date, shift_period: "daily", in_progress_actions: 0, crew_completed: false, completed_at: null };
+    progressRows.mockReturnValue([
+      { ...progress, unit_id: "ec1", required_actions: 2, completed_actions: 1, has_activity: true, crew_required: true },
+      { ...progress, unit_id: "ec2", required_actions: 0, completed_actions: 0, has_activity: false, crew_required: false },
+    ]);
+    lastCompleteRows.mockReturnValue([{ unit_id: "ec1", shift_date: "2026-07-16" }]);
+    const fleet = await getFleetStatus(createSupabase({
+      units: [unit("EC1"), unit("EC2"), { ...unit("EC3"), status: "out_of_service" }],
+      compartment_checks: [{ unit_id: "ec2", status: "completed", compartment_id: "optional" }],
+    }));
 
-  it("counts a fully complete day and returns days since", () => {
-    const map = computeLastCompleteDays({
-      targets: [
-        target("u1", "2026-07-16", "compartment", "c1"),
-        target("u1", "2026-07-16", "compartment", "c2"),
-        target("u1", "2026-07-16", "crew", "u1"),
-      ],
-      completedChecks: [
-        completed("u1", "2026-07-16", "compartment", "c1"),
-        completed("u1", "2026-07-16", "compartment", "c2"),
-      ],
-      lockedCrews: [crew("u1", "2026-07-16")],
-      currentShiftDate: "2026-07-18",
-    });
-
-    expect(map.get("u1")).toBe(2);
-  });
-
-  it("requires the crew action to reach the 85% threshold", () => {
-    const map = computeLastCompleteDays({
-      targets: [
-        target("u1", "2026-07-16", "compartment", "c1"),
-        target("u1", "2026-07-16", "compartment", "c2"),
-        target("u1", "2026-07-16", "crew", "u1"),
-      ],
-      completedChecks: [
-        completed("u1", "2026-07-16", "compartment", "c1"),
-        completed("u1", "2026-07-16", "compartment", "c2"),
-      ],
-      lockedCrews: [],
-      currentShiftDate: "2026-07-18",
-    });
-
-    expect(map.get("u1")).toBeNull();
-  });
-
-  it("uses the most recent qualifying day and skips below-threshold days", () => {
-    const map = computeLastCompleteDays({
-      targets: [
-        target("u2", "2026-07-17", "compartment", "c1"),
-        target("u2", "2026-07-17", "crew", "u2"),
-        target("u2", "2026-07-15", "compartment", "c1"),
-        target("u2", "2026-07-15", "crew", "u2"),
-      ],
-      completedChecks: [
-        completed("u2", "2026-07-17", "compartment", "c1"),
-        completed("u2", "2026-07-15", "compartment", "c1"),
-      ],
-      lockedCrews: [crew("u2", "2026-07-15")],
-      currentShiftDate: "2026-07-18",
-    });
-
-    expect(map.get("u2")).toBe(3);
-  });
-
-  it("returns null when a unit has no qualifying day", () => {
-    const map = computeLastCompleteDays({
-      targets: [
-        target("u3", "2026-07-17", "compartment", "c1"),
-        target("u3", "2026-07-17", "crew", "u3"),
-      ],
-      completedChecks: [],
-      lockedCrews: [],
-      currentShiftDate: "2026-07-18",
-    });
-
-    expect(map.get("u3")).toBeNull();
-  });
-
-  it("ignores units and days with no required targets", () => {
-    const map = computeLastCompleteDays({
-      targets: [],
-      completedChecks: [completed("u4", "2026-07-16", "compartment", "c1")],
-      lockedCrews: [crew("u4", "2026-07-16")],
-      currentShiftDate: "2026-07-18",
-    });
-
-    expect(map.size).toBe(0);
+    expect(fleet[0]).toMatchObject({ total: 2, completed: 1, percentage: 50, lastCompleteDays: 2 });
+    expect(fleet[1]).toMatchObject({ total: 0, completed: 0, crewComplete: true, lastCompleteDays: null });
+    expect(fleet[2]).toMatchObject({ total: 0, completed: 0, lastCompleteDays: null });
   });
 });

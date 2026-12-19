@@ -160,5 +160,7 @@ export type DailyRecordReadModelInput = {
   sectionComments?: SectionCommentRow[];
   itemMap?: Map<string, ItemRow>;
   unitStatusMap?: Map<string, string>;
+  progress?: ReadinessProgress;
 };
 import type { MonthlyAcknowledgement } from "@/lib/monthly-check-records";
+import type { ReadinessProgress } from "@/lib/daily-unit-progress";

@@ -12,8 +12,8 @@ export function latestCheckTimestamp(checks: CheckRow[]) {
   return timestamps.length > 0 ? new Date(Math.max(...timestamps)).toISOString() : null;
 }
 
-export function getCheckStatus(record: { unitStatus: string; archived: boolean; completionPercentage: number; hasActivity: boolean }): DailyUnitCheckStatus {
-  if (record.archived || record.unitStatus !== "in_service") return "not_required";
+export function getCheckStatus(record: { unitStatus: string; archived: boolean; totalCompartments: number; completionPercentage: number; hasActivity: boolean }): DailyUnitCheckStatus {
+  if (record.archived || record.unitStatus !== "in_service" || record.totalCompartments === 0) return "not_required";
   if (record.completionPercentage > 95) return "checked";
   return record.hasActivity ? "incomplete" : "not_started";
 }
@@ -27,7 +27,7 @@ export function getArchiveCheckedBy(archive: ArchiveRow | undefined) {
   return user?.full_name ?? user?.email ?? "";
 }
 
-export function buildLedgerBackedDailyUnitRecords({ date, ledgers, archives, crews, checks, comments, sectionComments = [], itemMap = new Map(), unitStatusMap = new Map() }: DailyRecordReadModelInput) {
+export function buildLedgerBackedDailyUnitRecords({ date, ledgers, archives, crews, checks, comments, sectionComments = [], itemMap = new Map(), unitStatusMap = new Map(), progress }: DailyRecordReadModelInput) {
   const archiveMap = new Map(archives.map((archive) => [`${archive.unit_id}:${archive.shift_date}:${archive.shift_period}`, archive]));
   const crewMap = new Map(crews.map((crew) => [`${crew.unit_id}:${crew.shift_date}:${crew.shift_period}`, crew]));
   const commentMap = new Map(comments.map((comment) => [`${comment.unit_id}:${comment.shift_date}:${comment.shift_period}`, comment.comment?.trim() ?? ""]));
@@ -50,12 +50,14 @@ export function buildLedgerBackedDailyUnitRecords({ date, ledgers, archives, cre
     const unitChecks = checkMap.get(key) ?? [];
     const comments = commentMap.get(key) ?? "";
     const crewLocked = Boolean(crew?.locked && crew.provider_names?.trim());
+    const eligible = progress?.get(key);
+    const unitStatus = ledger.unit_status || unitStatusMap.get(ledger.unit_id) || "unknown";
+    const inService = unitStatus === "in_service" && !ledger.archived;
     const baseTotal = archive?.total_compartments ?? ledger.total_compartments;
     const baseCompleted = archive?.completed_compartments ?? unitChecks.filter((check) => check.status === "completed").length;
-    const totalCompartments = baseTotal + 1;
-    const completedCompartments = baseCompleted + (crewLocked ? 1 : 0);
+    const totalCompartments = eligible?.required_actions ?? (inService ? baseTotal + 1 : 0);
+    const completedCompartments = eligible?.completed_actions ?? (inService ? baseCompleted + (crewLocked ? 1 : 0) : 0);
     const completionPercentage = getCompletionPercentage(completedCompartments, totalCompartments);
-    const unitStatus = ledger.unit_status || unitStatusMap.get(ledger.unit_id) || "unknown";
     const restockingList = getCheckRestockingGroups(unitChecks, itemMap);
     const exceptions = restockingList.flatMap((group) => group.entries.map((entry) => ({
       targetName: group.sourceName,
@@ -65,9 +67,9 @@ export function buildLedgerBackedDailyUnitRecords({ date, ledgers, archives, cre
       expected: entry.expected,
     })));
     const checkTimestamp = latestCheckTimestamp(unitChecks);
-    const hasActivity = Boolean(archive || crewLocked || unitChecks.length > 0);
+    const hasActivity = eligible?.has_activity ?? Boolean(archive || crewLocked || unitChecks.length > 0);
     const archived = Boolean(ledger.archived);
-    const checkStatus = getCheckStatus({ unitStatus, archived, hasActivity, completionPercentage });
+    const checkStatus = getCheckStatus({ unitStatus, archived, totalCompartments, hasActivity, completionPercentage });
 
     return {
       archiveId: archive?.id ?? null,
@@ -92,7 +94,7 @@ export function buildLedgerBackedDailyUnitRecords({ date, ledgers, archives, cre
       comments,
       crewLocked,
       startedAt: archive?.started_at ?? null,
-      submittedAt: archive?.submitted_at ?? checkTimestamp,
+      submittedAt: eligible ? eligible.completed_at : archive?.submitted_at ?? checkTimestamp,
       lastActivityAt: archive?.last_activity_at ?? checkTimestamp,
       timeToCompleteSeconds: archive?.time_to_complete_seconds ?? null,
       checkedByName: getArchiveCheckedBy(archive),

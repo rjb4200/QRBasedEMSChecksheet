@@ -1,14 +1,17 @@
-import { createClient } from "@/lib/supabase/server";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { ADMIN_COOKIE_NAME, getAdminSessionPrincipal } from "@/lib/auth/admin-session";
+import { createAdminClient } from "@/lib/supabase/server-admin";
 
 export default async function ProviderAnalyticsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; unitId?: string }> }) {
+  if (!await getAdminSessionPrincipal((await cookies()).get(ADMIN_COOKIE_NAME)?.value)) redirect("/login?next=/admin/analytics");
   const params = await searchParams;
-  const supabase = await createClient();
-  let query = supabase.from("compartment_checks").select("checked_by, time_on_page, item_data, unit_id, compartment_id, unit_kit_id, users(full_name, email), units(name)").eq("status", "completed");
+  const supabase = createAdminClient();
+  let query = supabase.from("provider_eligible_checkoffs").select("checked_by, time_on_page, item_data, provider_name").order("id");
   if (params.from) query = query.gte("shift_date", params.from);
   if (params.to) query = query.lte("shift_date", params.to);
   if (params.unitId) query = query.eq("unit_id", params.unitId);
-  const [{ data: checks }, { data: units }, { data: configuredItems }, { data: kitItems }] = await Promise.all([
-    query,
+  const [{ data: units }, { data: configuredItems }, { data: kitItems }] = await Promise.all([
     supabase.from("units").select("id, name").is("deleted_at", null).order("name"),
     supabase.from("unit_compartment_items").select("id, compartment_id, par_level"),
     supabase.from("kit_items").select("id, kit_id, par_level"),
@@ -19,20 +22,24 @@ export default async function ProviderAnalyticsPage({ searchParams }: { searchPa
   ]);
 
   const stats = new Map<string, { name: string; count: number; seconds: number; discrepancies: number; itemCount: number }>();
-  for (const check of checks ?? []) {
-    if (!check.checked_by) continue;
-    const user = Array.isArray(check.users) ? check.users[0] : check.users;
-    const current = stats.get(check.checked_by) ?? { name: user?.full_name ?? user?.email ?? "Unknown", count: 0, seconds: 0, discrepancies: 0, itemCount: 0 };
-    current.count += 1;
-    current.seconds += check.time_on_page ?? 0;
-    for (const [itemId, value] of Object.entries(check.item_data ?? {})) {
-      const configuredItem = parMap.get(itemId);
-      current.itemCount += 1;
-      if (typeof value === "number" && configuredItem?.parLevel !== null && configuredItem?.parLevel !== undefined && value !== Number(configuredItem.parLevel)) {
-        current.discrepancies += 1;
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data: checks, error } = await query.range(offset, offset + pageSize - 1);
+    if (error) throw new Error(error.message);
+    for (const check of checks ?? []) {
+      const current = stats.get(check.checked_by) ?? { name: check.provider_name ?? "Unknown", count: 0, seconds: 0, discrepancies: 0, itemCount: 0 };
+      current.count += 1;
+      current.seconds += check.time_on_page ?? 0;
+      for (const [itemId, value] of Object.entries(check.item_data ?? {})) {
+        const configuredItem = parMap.get(itemId);
+        current.itemCount += 1;
+        if (typeof value === "number" && configuredItem?.parLevel !== null && configuredItem?.parLevel !== undefined && value !== Number(configuredItem.parLevel)) {
+          current.discrepancies += 1;
+        }
       }
+      stats.set(check.checked_by, current);
     }
-    stats.set(check.checked_by, current);
+    if (!checks || checks.length < pageSize) break;
   }
 
   return (

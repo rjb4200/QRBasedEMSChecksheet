@@ -1,6 +1,7 @@
 import { getCheckoffDiscrepanciesForRange } from "@/lib/discrepancies";
 import { getCurrentShift } from "@/lib/shifts";
 import { createAdminClient } from "@/lib/supabase/server-admin";
+import { getReadinessProgress } from "@/lib/daily-unit-progress";
 
 export type DailyReportRecipient = {
   id: string;
@@ -89,7 +90,7 @@ export async function getAllUnits(reportDate: string): Promise<DailyReportUnit[]
 
 export async function getDailyUnitProgress(reportDate: string) {
   const supabase = createAdminClient();
-  const [{ data: units, error: unitsError }, { data: checks, error: checksError }, { data: crews, error: crewsError }] = await Promise.all([
+  const [{ data: units, error: unitsError }, { data: checks, error: checksError }, { data: crews, error: crewsError }, progress] = await Promise.all([
     supabase
       .from("units")
       .select("id, name, unit_compartments(id), unit_kits(id)")
@@ -106,6 +107,7 @@ export async function getDailyUnitProgress(reportDate: string) {
       .select("unit_id, provider_names, locked")
       .eq("shift_date", reportDate)
       .eq("shift_period", "daily"),
+    getReadinessProgress(supabase, reportDate),
   ]);
 
   if (unitsError) throw new Error(unitsError.message);
@@ -116,9 +118,11 @@ export async function getDailyUnitProgress(reportDate: string) {
   const crewMap = new Map(((crews ?? []) as CrewRow[]).map((crew) => [crew.unit_id, Boolean(crew.locked && crew.provider_names?.trim())]));
 
   return ((units ?? []) as UnitRow[]).map((unit) => {
-    const totalCompartments = (unit.unit_compartments?.length ?? 0) + (unit.unit_kits?.length ?? 0) + 1;
-    const crewComplete = crewMap.get(unit.id) ?? false;
-    const completedCompartments = checkRows.filter((check) => check.unit_id === unit.id && check.status === "completed").length + (crewComplete ? 1 : 0);
+    const eligible = progress.get(`${unit.id}:${reportDate}:daily`);
+    const totalCompartments = eligible?.required_actions ?? (unit.unit_compartments?.length ?? 0) + (unit.unit_kits?.length ?? 0) + 1;
+    const crewComplete = eligible ? !eligible.crew_required || eligible.crew_completed : Boolean(crewMap.get(unit.id));
+    const completedCompartments = eligible?.completed_actions
+      ?? checkRows.filter((check) => check.unit_id === unit.id && check.status === "completed").length + (crewComplete ? 1 : 0);
     const completionPercentage = totalCompartments === 0 ? 0 : Math.round((completedCompartments / totalCompartments) * 10000) / 100;
     return { unitName: unit.name, completedCompartments, totalCompartments, completionPercentage, crewComplete };
   }).filter((unit) => unit.totalCompartments > 0);
